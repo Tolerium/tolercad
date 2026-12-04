@@ -185,6 +185,7 @@ centre; on the top face u runs along X (length) and v along Y (width). Equal hol
 call with positions=[[u, v], ...].
 - Every cut or boolean returns a NEW solid name: use the latest name in the next call.
 - Fillets and chamfers come last, on the finished solid.
+- Compute all dimensions into plain numeric literals in tool arguments (never write arithmetic like 40-15.5 inside JSON).
 - To change a dimension of a model that already exists, call update_cad_parameters with the \
 parameter ids listed in the CAD state; do not rebuild.
 - When the part is complete, reply with one short sentence and no tool call."""

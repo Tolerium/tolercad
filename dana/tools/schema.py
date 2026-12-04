@@ -510,7 +510,14 @@ def openai_tool_calls_to_ir(
                 if isinstance(parsed, dict):
                     args = parsed
             except (json.JSONDecodeError, ValueError):
-                args = {}
+                from dana.core.tool_json_repair import loads_json_with_arithmetic_repair
+
+                try:
+                    repaired = loads_json_with_arithmetic_repair(raw_args)
+                    if isinstance(repaired, dict):
+                        args = repaired
+                except (json.JSONDecodeError, ValueError):
+                    args = {}
         # Gemini's OpenAI-compat endpoint (only) rides its thought_signature
         # here — see ToolCall.provider_extra's own docstring. Absent for
         # OpenAI/Groq/Ollama responses, so this is a no-op for them.

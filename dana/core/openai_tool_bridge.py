@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import re
 import socket
 import sys
 import time
@@ -24,6 +25,8 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
 from typing import Any
+
+from dana.core.tool_json_repair import repair_json_inline_arithmetic
 
 
 # Cloudflare (fronting Groq's and many other providers' API endpoints)
@@ -178,30 +181,26 @@ def _scan_embedded_json_values(text: str) -> list[Any]:
     return values
 
 
-def _fallback_tool_calls_from_content(content: str | None) -> list[dict[str, Any]]:
-    """Recover a tool call some local Ollama models emit as plain JSON text
-    in ``message.content`` instead of populating ``message.tool_calls`` —
-    a real, observed quirk of qwen2.5-coder over the OpenAI-compat
-    ``/v1/chat/completions`` shim (verified live against a running Ollama
-    daemon), not a hypothetical. Tries the whole content as one JSON
-    object/array first; falls back to scanning for JSON values embedded in
-    surrounding prose (also observed live) before giving up. Returns ``[]``
-    when nothing recoverable looks like a ``{"name": ..., "arguments": {...}}``
-    shape.
-    """
-    if not content:
-        return []
-    text = content.strip()
-    if text.startswith("```"):
-        text = text.strip("`")
-        if text[:4].lower() == "json":
-            text = text[4:]
-        text = text.strip()
+_TOOL_CALL_TAG_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL | re.IGNORECASE)
+_TOOL_CALL_OPEN_RE = re.compile(r"<tool_call>\s*", re.IGNORECASE)
+
+
+def _strip_code_fence(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.strip("`")
+        if cleaned[:4].lower() == "json":
+            cleaned = cleaned[4:]
+        cleaned = cleaned.strip()
+    return cleaned
+
+
+def _extract_tool_calls_from_segment(segment: str) -> list[dict[str, Any]]:
     try:
-        parsed = json.loads(text)
+        parsed = json.loads(segment)
         candidates: list[Any] = parsed if isinstance(parsed, list) else [parsed]
     except (json.JSONDecodeError, ValueError):
-        candidates = _scan_embedded_json_values(text)
+        candidates = _scan_embedded_json_values(segment)
 
     calls: list[dict[str, Any]] = []
     for candidate in candidates:
@@ -215,6 +214,45 @@ def _fallback_tool_calls_from_content(content: str | None) -> list[dict[str, Any
         if not isinstance(arguments, (dict, str)):
             arguments = {}
         calls.append({"type": "function", "function": {"name": name, "arguments": arguments}})
+    return calls
+
+
+def _fallback_tool_calls_from_content(content: str | None) -> list[dict[str, Any]]:
+    """Recover a tool call some local Ollama models emit as plain JSON text
+    in ``message.content`` instead of populating ``message.tool_calls`` —
+    a real, observed quirk of qwen2.5-coder over the OpenAI-compat
+    ``/v1/chat/completions`` shim (verified live against a running Ollama
+    daemon), not a hypothetical. Unwraps ``<tool_call>...</tool_call>`` tags
+    and markdown code fences, tries strict JSON / embedded-JSON decoding
+    first, and falls back to deterministic inline-arithmetic repair before
+    giving up. Returns ``[]`` when nothing recoverable looks like a
+    ``{"name": ..., "arguments": {...}}`` shape.
+    """
+    if not content:
+        return []
+    text = content.strip()
+    if not text:
+        return []
+
+    tag_blocks = _TOOL_CALL_TAG_RE.findall(text)
+    if tag_blocks:
+        segments = tag_blocks
+    elif "<tool_call>" in text.lower():
+        segments = [_TOOL_CALL_OPEN_RE.sub("", text)]
+    else:
+        segments = [text]
+
+    calls: list[dict[str, Any]] = []
+    for raw_segment in segments:
+        segment = _strip_code_fence(raw_segment)
+        if not segment:
+            continue
+        extracted = _extract_tool_calls_from_segment(segment)
+        if not extracted:
+            repaired = repair_json_inline_arithmetic(segment)
+            if repaired != segment:
+                extracted = _extract_tool_calls_from_segment(repaired)
+        calls.extend(extracted)
     return calls
 
 

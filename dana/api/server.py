@@ -92,6 +92,7 @@ from dana.core.model_provider import (  # noqa: E402
 from dana.plugins.planning.task_board import create_plan as _tb_create_plan  # noqa: E402
 from dana.plugins.planning.task_board import get_active_plan as _tb_get_active_plan  # noqa: E402
 from dana.core.routing_config import cloud_allowed  # noqa: E402
+from dana.core.tool_json_repair import looks_like_unparsed_tool_call  # noqa: E402
 from dana.core.tool_profiles import minimal_profile_active  # noqa: E402
 from dana.core.react_dispatch import (  # noqa: E402
     set_live_cad_state,
@@ -1365,6 +1366,16 @@ _PROSE_NUDGE = (
     "You replied with text, but no CAD tool call has succeeded this turn, so the part is not built or "
     "changed yet. Do not describe a plan: call the next CAD tool now. If a dimension the part needs is "
     "truly missing from the request, ask for it in one short question instead."
+)
+
+_MAX_MALFORMED_TOOL_CALL_RETRIES = 2
+_MALFORMED_TOOL_CALL_NUDGE = (
+    "Your last reply printed raw tool-call JSON text instead of invoking a valid tool call. "
+    "Compute all arithmetic into plain numeric literals (never write expressions like 40-15.5 "
+    "inside JSON) and call the tool directly now."
+)
+_MALFORMED_TOOL_CALL_EXHAUSTED = (
+    "I could not format a valid tool call after retrying. Please try again or break the last step into smaller parts."
 )
 
 
@@ -2824,7 +2835,13 @@ async def _run_react_loop(
         on_delta=streamer,
     )
     session["active_stream"] = None
-    streamer.close(discard=turn.kind != "final" or bool(session.get("abort_requested")))
+    streamer.close(
+        discard=(
+            turn.kind != "final"
+            or bool(session.get("abort_requested"))
+            or looks_like_unparsed_tool_call(turn.content)
+        )
+    )
     await streamer.drain()  # every delta/reset before any later event, the final message included
     parse_ms = int((time.perf_counter() - parse_start) * 1000)
 
@@ -2980,6 +2997,33 @@ async def _run_react_loop(
                 last_call=last_call,
                 empty_retries=empty_retries + 1,
             )
+            return
+
+        if looks_like_unparsed_tool_call(content):
+            if session.get("malformed_tool_call_retries", 0) < _MAX_MALFORMED_TOOL_CALL_RETRIES:
+                session["malformed_tool_call_retries"] = session.get("malformed_tool_call_retries", 0) + 1
+                await _dag_complete(
+                    websocket, node_id, "error", {"final": True, "rejected": "malformed_tool_call"}, parse_ms
+                )
+                telemetry.log_error(
+                    stage="malformed_tool_call_retried",
+                    attempt=session["malformed_tool_call_retries"],
+                    iteration=loop_count + 1,
+                )
+                messages.append({"role": "assistant", "content": content})
+                messages.append({"role": "user", "content": _MALFORMED_TOOL_CALL_NUDGE})
+                await _run_react_loop(
+                    websocket, session, messages, loop_count + 1, last_failure=last_failure, last_call=last_call
+                )
+                return
+            await _dag_complete(
+                websocket, node_id, "error", {"final": True, "rejected": "malformed_tool_call_exhausted"}, parse_ms
+            )
+            telemetry.log_error(stage="malformed_tool_call_exhausted", iteration=loop_count + 1)
+            messages.append({"role": "assistant", "content": _MALFORMED_TOOL_CALL_EXHAUSTED})
+            await _close_unfinished_plan(websocket, session, _MALFORMED_TOOL_CALL_EXHAUSTED)
+            await _finish_turn(websocket, session, messages, _MALFORMED_TOOL_CALL_EXHAUSTED)
+            await _speak_reply(websocket, _MALFORMED_TOOL_CALL_EXHAUSTED)
             return
 
         if (
@@ -3493,6 +3537,7 @@ async def _process_user_text(
     session["loose_solid_nudges"] = 0
     # RC3 raw-text-plan nudge (_unfinished_cad_request): per-turn state.
     session["prose_nudges"] = 0
+    session["malformed_tool_call_retries"] = 0
     session["turn_cad_progress"] = False
 
     # Pre-Seed Domain Capabilities (see _looks_cad_related above) — before
