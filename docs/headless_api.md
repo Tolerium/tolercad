@@ -1,0 +1,258 @@
+# Headless CLI, REST & Python API Reference
+
+This reference covers TolerCAD's zero-LLM, headless engineering interfaces: the command-line tools, the FastAPI REST endpoints, and the deterministic Python pipeline.
+
+## 1. Overview & Environment
+
+- **Internal package & env vars:** The Python package name remains `dana` and environment variables keep the `DANA_*` prefix.
+- **Headless execution:** Set `DANA_HEADLESS=true` so FreeCAD runs strictly via `FreeCADCmd` with no GUI window (`scripts/launchers/launch_api_server.py` sets `DANA_HEADLESS=true` by default if unset).
+- **Deterministic zero-LLM boundary:**
+  - CAD geometry executes only through typed operations and validated Universal CAD IR compilation (`dana/plugins/freecad/ir.py`) into FreeCAD B-rep (`RealFreeCADEngine`) or the trimesh fallback (`MockFreeCADEngine`). TolerCAD never executes arbitrary LLM-written FreeCAD scripts.
+  - Print readiness, DFM checks, `.3MF` plate packing, and machine-gated ASCII `.gcode` export run deterministically via `dana/plugins/manufacturing/` using analytical models or an installed slicer (e.g. PrusaSlicer 2.9.7 / OrcaSlicer).
+- **Windows execution note:** Invoke `.venv\Scripts\python.exe` directly rather than `.venv\Scripts\*.exe` console launchers (whose embedded shebangs break if the repository folder is moved or renamed). Run PowerShell (not Git Bash), pass `-Encoding UTF8` when reading/writing UTF-8 files in Windows PowerShell 5.1, and set `$env:PYTHONUTF8 = "0"` before live FreeCAD pytest runs.
+
+---
+
+## 2. Headless CLI
+
+> **Packaging note:** `pyproject.toml` does not currently ship a `[project.scripts]` console entrypoint, and `dana/__main__.py` does not exist yet. Invoke the scripts directly with `.venv\Scripts\python.exe` (Windows) or `python` (Linux/macOS).
+
+### Print Readiness & Plate Packing (`scripts/print_readiness.py`)
+
+```powershell
+# List the 7 bundled printers, 5 materials, and any custom profiles
+.venv\Scripts\python.exe scripts/print_readiness.py profiles
+
+# Check print readiness for one or more STL/3MF/OBJ parts
+# Exit codes: 0 = ready, 1 = needs_attention, 2 = not_printable
+.venv\Scripts\python.exe scripts/print_readiness.py check part.stl `
+  --printer prusa_mk4s --material pla --layer 0.20 --mode auto --json
+
+# Rank bundled printers for a part under an optional per-job time cap (minutes)
+.venv\Scripts\python.exe scripts/print_readiness.py recommend part.stl `
+  --material abs --layer 0.20 --max-time 110 --json
+
+# Pack one or more parts (optionally path:quantity) into .3MF build plates
+.venv\Scripts\python.exe scripts/print_readiness.py pack part_a.stl part_b.stl:2 `
+  --printer prusa_mk4s --material pla --layer 0.20 --spacing 6.0 `
+  --max-time 120 --out plates
+
+# Also slice each packed plate into ASCII .gcode (requires a real slicer + explicit confirmation)
+.venv\Scripts\python.exe scripts/print_readiness.py pack part_a.stl:2 `
+  --printer prusa_mk4s --material pla --layer 0.20 --out plates `
+  --gcode --i-confirm-machine-match
+```
+
+| Subcommand | Exact flags & defaults |
+|---|---|
+| `profiles` | *(no flags)* — lists all bundled printers (`prusa_mk4s`, `prusa_mk4s_hf`, `bambu_p1s_x1c`, `bambu_a1_mini`, `voron_2_4_300`, `ultimaker_s7`, `generic_marlin_220`), 5 materials (`pla`, `petg`, `abs`, `asa`, `tpu`), and any custom profile load errors. |
+| `check <paths...>` | `--printer prusa_mk4s`, `--material pla`, `--layer 0.20`, `--mode auto\|slicer\|analytical` (default `auto`), `--json` |
+| `recommend <path>` | `--material pla`, `--layer 0.20`, `--max-time <float\|None>`, `--json` |
+| `pack <paths...>` | Accepts `path` or `path:quantity`; `--printer prusa_mk4s`, `--material pla`, `--layer 0.20`, `--spacing 6.0`, `--max-time <float\|None>`, `--out plates`, `--gcode`, `--i-confirm-machine-match` |
+
+### Headless API Server Launcher (`scripts/launchers/launch_api_server.py`)
+
+```powershell
+# Defaults: --host 127.0.0.1 --port 8000, DANA_HEADLESS=true
+.venv\Scripts\python.exe scripts/launchers/launch_api_server.py --host 127.0.0.1 --port 8000
+```
+
+Add `--reload` only for local development.
+
+---
+
+## 3. Zero-LLM REST API Reference
+
+All routes below run headlessly (`DANA_HEADLESS=true`) without invoking any LLM.
+
+> **Current REST boundaries:**
+> - Manufacturing endpoints operate on meshes already stored in a session's artifacts directory (`dana/api/cad.py`). There is **no standalone `POST /api/cad/build` or `POST /api/cad/upload` REST endpoint** yet.
+> - Parametric endpoints (`GET /api/parametric/{session_id}` and `POST /api/parametric/{session_id}/rebuild`) require a **live WebSocket session** (`/ws/chat`); persisted-only sessions return `404`. `POST .../rebuild` strictly requires a nested `{"overrides": {...}}` JSON object.
+
+### Endpoint Matrix
+
+| Method & Path | Request Schema (fields & defaults) | Key Response Fields | Status Codes |
+|---|---|---|---|
+| `GET /api/health` | None | `ok`, `provider`, `local_model`, plus active driver state | `200` |
+| `GET /api/manufacturing/profiles` | None | `ok`, `printers` (7 bundled), `materials` (5), `layer_heights_mm` (`[0.12, 0.20, 0.28]`), `default_printer_id` (`"prusa_mk4s"`), `default_material_id` (`"pla"`), `custom_profile_errors` | `200` |
+| `POST /api/manufacturing/readiness` | `session_id: str\|null = null`, `filename: str\|null = null`, `printer_id: str = "prusa_mk4s"`, `material_id: str = "pla"`, `layer_height_mm: float = 0.20` (`>0.04, <=0.6`), `estimate_mode: str = "analytical"` (`"analytical"\|"auto"\|"slicer"`), `max_time_min: float\|null = null` (`>0`) | `ok`, `model` (filename), `report` (`status`, `fits_bed`, `print_time_min`, `filament_grams`, `estimate_source`, `supports`, `brim`, `walls`, `warnings`), `recommendations` | `200`, `400` (bad mode/profile/ext), `404` (no session mesh), `422` (validation), `500` |
+| `POST /api/manufacturing/pack-plate` | `session_id: str\|null = null`, `items: [{filename, quantity: 1..100}]\|null = null`, `quantity: int = 1` (`1..100`), `printer_id: str = "prusa_mk4s"`, `material_id: str = "pla"`, `layer_height_mm: float = 0.20`, `part_spacing_mm: float = 6.0` (`0..50`), `max_plate_time_min: float\|null = null` (`>0`) | `ok`, `printer_id`, `material_id`, `layer_height_mm`, `estimate_source`, `plates` (`index`, `placements`, `print_time_min`, `filament_g`, `min_clearance_mm`, `files: {"3mf", "download_url"}`) | `200`, `400`, `404`, `422` (`PackingError` / oversize / over time cap) |
+| `POST /api/manufacturing/export-gcode` | `session_id: str\|null = null`, `filename: str` (required), `printer_id: str` (required), `material_id: str` (required), `layer_height_mm: float` (required), `confirm_machine_match: bool = false` (**must be `true`**) | `ok`, `filename`, `download_url`, `backend_name`, `estimate_source`, `print_time_s`, `filament_g`, `layers`, `machine` (`printer_settings_id`, `gcode_format: "ascii"`, ...), `warnings` | `200`, `400` (`unconfirmed` / `bad_request`), `404` (missing mesh), `502` (`slicer_failed` / `machine_mismatch`, output deleted), `503` (`no_slicer`) |
+| `GET /api/cad/artifacts` | Query `session_id: str\|null = null` | `ok`, `artifacts` (`filename`, `format`, `size_bytes`, ...) | `200` |
+| `GET /api/cad/artifacts/{filename}/download` | Path `filename`, Query `session_id` | Binary attachment (`FileResponse`) | `200`, `404` |
+| `GET /api/parametric/{session_id}` | Path `session_id` (active WS session) | `session_id`, `parameters` (`params`, `unsupported`, `reason`), `dfm`, `llm_calls`, `zero_token_rebuilds` | `200`, `404` |
+| `POST /api/parametric/{session_id}/rebuild` | Path `session_id`; JSON `{"overrides": {"<id or label>": <number or "6 mm">}}` | `ok`, `error`, `applied`, `mesh_url`, `duration_ms`, plus `GET /api/parametric/{session_id}` state | `200`, `400` (missing/bad `overrides`), `404` (no live WS session), `409` (no `call_log`) |
+
+### G-code Safety Gate
+
+`POST /api/manufacturing/export-gcode` refuses with HTTP `400` unless `confirm_machine_match` is explicitly `true`. It runs only when an installed slicer has presets for the requested printer and material (otherwise HTTP `503`; TolerCAD never fabricates G-code). After slicing, TolerCAD parses the output header and deletes the file (returning HTTP `502`) if the sliced printer preset does not match the requested machine.
+
+### Example Calls
+
+**PowerShell (`Invoke-RestMethod`):**
+
+```powershell
+$base = "http://127.0.0.1:8000"
+
+Invoke-RestMethod "$base/api/health"
+Invoke-RestMethod "$base/api/manufacturing/profiles"
+
+$readinessBody = @{
+  session_id      = "my-session"
+  printer_id      = "prusa_mk4s"
+  material_id     = "pla"
+  layer_height_mm = 0.20
+  estimate_mode   = "analytical"
+} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/api/manufacturing/readiness" `
+  -ContentType "application/json" -Body $readinessBody
+
+$packBody = @{
+  session_id         = "my-session"
+  quantity           = 2
+  printer_id         = "prusa_mk4s"
+  material_id        = "pla"
+  layer_height_mm    = 0.20
+  max_plate_time_min = 120
+} | ConvertTo-Json
+$packed = Invoke-RestMethod -Method Post -Uri "$base/api/manufacturing/pack-plate" `
+  -ContentType "application/json" -Body $packBody
+
+# Download the packed .3MF plate
+$plateUrl = $packed.plates[0].files.download_url
+Invoke-WebRequest -Uri "$base$plateUrl" -OutFile "plate1.3mf"
+```
+
+**`curl`:**
+
+```bash
+curl -s http://127.0.0.1:8000/api/health
+curl -s http://127.0.0.1:8000/api/manufacturing/profiles
+
+curl -s -X POST http://127.0.0.1:8000/api/manufacturing/readiness \
+  -H "Content-Type: application/json" \
+  -d '{"session_id":"my-session","printer_id":"prusa_mk4s","material_id":"pla","layer_height_mm":0.20,"estimate_mode":"analytical"}'
+
+curl -s -X POST http://127.0.0.1:8000/api/manufacturing/export-gcode \
+  -H "Content-Type: application/json" \
+  -d '{"session_id":"my-session","filename":"plate1.3mf","printer_id":"prusa_mk4s","material_id":"pla","layer_height_mm":0.20,"confirm_machine_match":true}'
+```
+
+For a runnable end-to-end REST example (including an `--in-process` mode requiring no running server), see [`examples/headless_rest_manufacturing.py`](../examples/headless_rest_manufacturing.py).
+
+---
+
+## 4. Zero-LLM Python Pipeline
+
+Direct Python callers can build a deterministic solid, record its `CadCallLog`, perform zero-token parametric edits through the public `rebuild_session()` helper, export STL/STEP, evaluate print readiness, pack `.3MF` plates, and export machine-gated G-code without starting FastAPI or calling an LLM.
+
+> **Why `rebuild_session()` instead of `dispatch_tool_call("update_cad_parameters", ...)`?**
+> `update_cad_parameters` is bound to the live chat server's session state and refuses standalone dispatch. `dana.plugins.freecad.rebuild.rebuild_session()` is the public Python entry point: it automatically wires either `RealFreeCADEngine` (headless `FreeCADCmd`) or `MockFreeCADEngine` (trimesh) without requiring private `_` imports.
+
+### Minimal End-to-End Call Chain
+
+```python
+import os
+from pathlib import Path
+
+os.environ.setdefault("DANA_HEADLESS", "true")
+
+from dana.platform.factory import get_cad_engine
+from dana.plugins.freecad.call_log import CadCallLog
+from dana.plugins.freecad.rebuild import parameter_table, rebuild_session
+from dana.plugins.manufacturing.plate_packer import (
+    PlatePartSpec,
+    export_gcode,
+    export_plate_3mf,
+    pack_plates,
+)
+from dana.plugins.manufacturing.profiles import get_material, get_printer
+from dana.plugins.manufacturing.readiness import evaluate_readiness
+from dana.session_context import set_session_id
+
+session_id = "mounting_plate_demo"
+set_session_id(session_id)
+engine = get_cad_engine()
+call_log = CadCallLog()
+
+# 1. Build base plate (80 x 50 x 5 mm) and cut a centered R=5 mm through-hole
+box = engine.create_box(80.0, 50.0, 5.0, name="Plate")
+call_log.record(
+    "create_freecad_box",
+    {"length": 80.0, "width": 50.0, "height": 5.0, "name": "Plate"},
+    ok=bool(box.get("ok")),
+    result=box,
+)
+
+hole = engine.create_feature_on_face(
+    "Plate",
+    face="top",
+    shape="circle",
+    u=0.0,
+    v=0.0,
+    extent=5.0,
+    operation="cut",
+    radius=5.0,
+    name="PlateWithHole",
+)
+call_log.record(
+    "create_freecad_feature_on_face",
+    {
+        "object_name": "Plate",
+        "face": "top",
+        "shape": "circle",
+        "u": 0.0,
+        "v": 0.0,
+        "extent": 5.0,
+        "operation": "cut",
+        "radius": 5.0,
+        "name": "PlateWithHole",
+    },
+    ok=bool(hole.get("ok")),
+    result=hole,
+)
+
+# 2. Inspect editable parameters and rebuild with 0.length = 90.0 mm (0 LLM calls)
+table = parameter_table(call_log.records)
+rebuilt = rebuild_session(call_log, {"0.length": 90.0}, engine=engine, session_id=session_id)
+assert rebuilt["ok"], rebuilt.get("error")
+
+# 3. Export STL and STEP (with automatic B-rep / mesh DFM report)
+stl = engine.export_model([rebuilt["path"]], "stl", rebuilt["name"], target_objects=[rebuilt["name"]])
+step = engine.export_model([rebuilt["path"]], "step", rebuilt["name"], target_objects=[rebuilt["name"]])
+
+# 4. Run print readiness, .3MF plate packing, and optional machine-gated G-code export
+printer = get_printer("prusa_mk4s")
+material = get_material("pla")
+report = evaluate_readiness(Path(stl["path"]), printer, material, layer_height_mm=0.20, estimate_mode="auto")
+
+packed = pack_plates(
+    [PlatePartSpec(path=stl["path"], name=rebuilt["name"], quantity=2)],
+    printer,
+    material,
+    layer_height_mm=0.20,
+    max_plate_time_min=120.0,
+)
+plate_3mf = export_plate_3mf(
+    packed.plates[0],
+    Path("out/plate1.3mf"),
+    printer=printer,
+    material=material,
+    layer_height_mm=0.20,
+)
+
+# Only when you confirm the target printer, nozzle, and material match your machine:
+gcode_res = export_gcode(
+    plate_3mf,
+    Path("out/plate1.gcode"),
+    printer_profile_id=printer.id,
+    material_id=material.id,
+    layer_height_mm=0.20,
+    confirm_machine_match=True,
+)
+```
+
+### Runnable Examples
+
+- [`examples/headless_python_pipeline.py`](../examples/headless_python_pipeline.py): Full deterministic Python pipeline (`create_box` -> `create_feature_on_face` -> `parameter_table` -> `rebuild_session` -> STL/STEP -> `evaluate_readiness` -> `pack_plates` + `export_plate_3mf` -> optional machine-gated `export_gcode`), writing non-destructively into `--out-dir`.
+- [`examples/headless_rest_manufacturing.py`](../examples/headless_rest_manufacturing.py): Zero-LLM REST workflow against either a live headless server (`--base-url http://127.0.0.1:8000`) or an in-process FastAPI `TestClient` (`--in-process`) with a generated scratch STL.

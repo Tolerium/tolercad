@@ -1,3 +1,7 @@
+> [!NOTE]
+> **Historical document (pre-CAD voice-agent setup):** The clone URL, `run.py`, and Tkinter instructions below are obsolete.
+> For current setup and headless/API usage, see [`README.md`](../README.md) and [`docs/headless_api.md`](headless_api.md).
+
 # Developer Setup
 
 This is the contributor-focused companion to the top-level

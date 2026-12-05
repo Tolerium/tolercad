@@ -828,23 +828,12 @@ _CAD_CREATE_TOOLS = frozenset(
 )
 
 
+from dana.plugins.freecad.rebuild import DEFAULT_REBUILD_GEOMETRY_TOOLS
+
 # Every tool that changes a session's geometry, for the parametric rebuild
 # (dana.plugins.freecad.rebuild): one of these in the call log with no IR
 # replay makes the model non-rebuildable rather than silently dropped.
-_REBUILD_GEOMETRY_TOOLS = _CAD_CREATE_TOOLS | frozenset(
-    {
-        "delete_freecad_object",  # replayed (IR "delete_objects"), never skipped
-        "execute_freecad_script",
-        "modify_existing_freecad_document",
-        "modify_placement",
-        "add_parts_to_assembly",
-        "position_assembly_part",
-        "anchor_assembly_root",
-        "apply_assembly_constraint",
-        "define_kinematic_joint",
-        "generate_3d_from_image",
-    }
-)
+_REBUILD_GEOMETRY_TOOLS = DEFAULT_REBUILD_GEOMETRY_TOOLS
 
 # A successful call to one of these is progress on a CAD request this turn
 # (RC3 raw-text-plan nudge): geometry, a parameter edit, a sketch build, an export.

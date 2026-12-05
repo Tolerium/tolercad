@@ -70,6 +70,50 @@ _COUNT_FIELDS = frozenset({"occurrences"})
 # original call: changing an upstream dimension can move the selection.
 _CENTROID_DRESSUP_KINDS = frozenset({"edge_operation"})
 
+# Every tool that changes a session's geometry, for parametric rebuilds: one
+# of these in the call log with no IR replay makes the model non-rebuildable
+# rather than silently dropped. Shared by dana.api.server and direct Python
+# callers via rebuild_session().
+DEFAULT_REBUILD_GEOMETRY_TOOLS: frozenset[str] = frozenset(
+    {
+        "create_freecad_box",
+        "create_freecad_cylinder",
+        "create_freecad_extrusion",
+        "create_freecad_pyramid",
+        "create_freecad_star_prism",
+        "create_freecad_polygon",
+        "create_freecad_helix",
+        "perform_freecad_boolean",
+        "perform_freecad_edge_operation",
+        "modify_freecad_parameter",
+        "create_freecad_pipe",
+        "align_freecad_objects",
+        "create_assembly_mate",
+        "create_freecad_sketch_extrude",
+        "create_freecad_pad",
+        "create_freecad_pocket",
+        "create_freecad_polar_pattern",
+        "create_freecad_linear_pattern",
+        "create_freecad_sweep",
+        "create_freecad_loft",
+        "create_freecad_assembly",
+        "create_freecad_feature_on_face",
+        "batch_pattern_array",
+        "insert_standard_part",
+        "import_and_solidify_mesh",
+        "delete_freecad_object",
+        "execute_freecad_script",
+        "modify_existing_freecad_document",
+        "modify_placement",
+        "add_parts_to_assembly",
+        "position_assembly_part",
+        "anchor_assembly_root",
+        "apply_assembly_constraint",
+        "define_kinematic_joint",
+        "generate_3d_from_image",
+    }
+)
+
 
 def _span(centres: list[list[float]], axis: int) -> float:
     values = [float(c[axis]) for c in centres]
@@ -185,7 +229,10 @@ def _label(step: dict[str, Any], field: str) -> str:
     return f"{step.get('name')}.{field}"
 
 
-def parameter_table(records: list[CadCallRecord], geometry_tool_ids: frozenset[str]) -> dict[str, Any]:
+def parameter_table(
+    records: list[CadCallRecord],
+    geometry_tool_ids: frozenset[str] = DEFAULT_REBUILD_GEOMETRY_TOOLS,
+) -> dict[str, Any]:
     """The editable dimensions of this session's model.
 
     ``{"params": [{"id", "label", "value", "baseline", "modified", "unit", "min", "warning"?}],
@@ -476,7 +523,69 @@ def rebuild_mock(
     }
 
 
+def rebuild_session(
+    call_log: CadCallLog,
+    overrides: dict[str, Any],
+    *,
+    engine: Any | None = None,
+    session_id: str | None = None,
+    geometry_tool_ids: frozenset[str] | None = None,
+    handlers: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Public zero-LLM parametric rebuild entry point for direct Python callers.
+
+    Selects the active CAD engine via ``dana.platform.factory.get_cad_engine()``
+    when ``engine`` is omitted, and wires either the FreeCAD headless runner or
+    the trimesh mock driver automatically so callers do not import private
+    ``_`` internals.
+    """
+    from dana.platform.factory import get_cad_engine
+    from dana.platform.mock import MockFreeCADEngine
+    from dana.session_context import get_session_id, set_session_id
+
+    active_engine = get_cad_engine() if engine is None else engine
+    geo_tools = DEFAULT_REBUILD_GEOMETRY_TOOLS if geometry_tool_ids is None else geometry_tool_ids
+    previous_sid = get_session_id()
+    active_sid = previous_sid if session_id is None else session_id
+
+    if session_id is not None:
+        set_session_id(active_sid)
+    try:
+        if isinstance(active_engine, MockFreeCADEngine):
+            if handlers is None:
+                from dana.core.react_dispatch import TOOL_HANDLERS
+
+                tool_handlers = TOOL_HANDLERS
+            else:
+                tool_handlers = handlers
+            return rebuild_mock(
+                call_log,
+                overrides,
+                session_id=active_sid,
+                engine=active_engine,
+                handlers=tool_handlers,
+                geometry_tool_ids=geo_tools,
+            )
+
+        from dana.plugins.freecad import engine as freecad_engine
+
+        return rebuild(
+            call_log,
+            overrides,
+            session_path=freecad_engine._session_document_path(),
+            geometry_tool_ids=geo_tools,
+            run_script=freecad_engine._run_freecad_script,
+            ok_marker=freecad_engine._OK_MARKER,
+            backup=freecad_engine._backup_session_document,
+            timeout=freecad_engine._HEAVY_ANALYSIS_TIMEOUT_S,
+        )
+    finally:
+        if session_id is not None:
+            set_session_id(previous_sid)
+
+
 __all__ = (
+    "DEFAULT_REBUILD_GEOMETRY_TOOLS",
     "DRESSUP_WARNING",
     "SPACING_FIELDS",
     "RebuildPlan",
@@ -484,5 +593,6 @@ __all__ = (
     "plan_rebuild",
     "rebuild",
     "rebuild_mock",
+    "rebuild_session",
     "respace_centres",
 )

@@ -12,7 +12,7 @@ The internal Python package remains `dana` in v1.0 for stability; public brandin
 |---|---|
 | **Stack** | Python 3.11 · FastAPI + WebSockets · React/TypeScript (Tauri desktop shell) · FreeCAD (headless `FreeCADCmd`) · Ollama · Jinja2 |
 | **Models** | Cloud: DeepSeek (primary), Gemini, OpenRouter, Groq · Local: `qwen2.5-coder:14b` (tools), `qwen2.5vl:7b` (vision) |
-| **Tests** | 2,052 pytest tests passing (3 skipped) in the latest full local run, blocking in CI, no live model or GPU needed · Playwright UI tests against a mock backend · a 12-case live-model benchmark run by hand |
+| **Tests** | 2,147 pytest tests passing (3 skipped) in the latest full local run, blocking in CI, no live model or GPU needed · Playwright UI tests against a mock backend · a 12-case live-model benchmark run by hand |
 
 ---
 
@@ -20,10 +20,10 @@ The internal Python package remains `dana` in v1.0 for stability; public brandin
 
 All four benchmark parts have now been printed on a Prusa MK4S in 0.20 mm PLA (photos on the [product page](https://tolerium.github.io/tolercad/product); caliper measurements not logged yet). v1.1 turns what that print run taught into code, with no LLM call and no tool-schema growth:
 
-- **Printer and material profiles** ([`profiles.py`](dana/plugins/manufacturing/profiles.py)): six bundled printers (Prusa MK4S, Bambu P1S/X1C and A1 mini, Voron 2.4, UltiMaker S7, generic Marlin) and five materials, plus your own JSON/YAML profiles. Printers are ranked per part by bed fit, enclosure need and time cap.
+- **Printer and material profiles** ([`profiles.py`](dana/plugins/manufacturing/profiles.py)): seven bundled printers (Prusa MK4S, Prusa MK4S High Flow `prusa_mk4s_hf`, Bambu P1S/X1C and A1 mini, Voron 2.4, UltiMaker S7, generic Marlin) and five materials, plus your own JSON/YAML profiles. Printers are ranked per part by bed fit, enclosure need and time cap.
 - **Print readiness** ([`readiness.py`](dana/plugins/manufacturing/readiness.py), [`slicer_backends.py`](dana/plugins/manufacturing/slicer_backends.py)): time, filament, cost, supports (an overhang's reach from what it builds on), brim and an orientation hint. Each estimate says whether a real slicer verified it or it is analytical (within 2.0 % of real MK4S slices on the four parts).
 - **Plate packing** ([`plate_packer.py`](dana/plugins/manufacturing/plate_packer.py)): parts are packed onto the fewest plates that fit the bed and an optional per-job time cap (e.g. a 2-hour library limit) and written as standard `.3MF`. G-code is exported only after you confirm the exact machine, and only through a real slicer.
-- **In the app:** a Print Readiness card in the DFM drawer, backed by `/api/manufacturing/*`; switching printer, material or layer sends no WebSocket frame. From the shell: `python scripts/print_readiness.py check|recommend|pack`.
+- **In the app:** a Print Readiness card in the DFM drawer, backed by `/api/manufacturing/*`; switching printer, material or layer sends no WebSocket frame. From the shell: `python scripts/print_readiness.py check|recommend|pack`. For full headless CLI, REST, and zero-LLM Python usage, see [`docs/headless_api.md`](docs/headless_api.md) and [`examples/`](examples/).
 
 Full notes: [`docs/launch/RELEASE_v1.1.0.md`](docs/launch/RELEASE_v1.1.0.md).
 
@@ -82,7 +82,7 @@ What a chat session gives you besides the conversation:
 
 **Solution** ([`.github/workflows/build.yml`](.github/workflows/build.yml)):
 
-- **Full pytest suite as a blocking job:** 2,052 tests passed and 3 skipped in the latest full local run (JUnit XML). It runs on Python 3.12 under `xvfb`, with `--strict-markers` and a per-test timeout. Failures are parsed out of the JUnit XML into GitHub `::error` annotations, so they show on the PR without opening the log.
+- **Full pytest suite as a blocking job:** 2,147 tests passed and 3 skipped in the latest full local run (JUnit XML). It runs on Python 3.12 under `xvfb`, with `--strict-markers` and a per-test timeout. Failures are parsed out of the JUnit XML into GitHub `::error` annotations, so they show on the PR without opening the log.
 - **Space smoke test.** It imports `app.py` from the exact payload `deploy/stage_space.sh` ships, with the pinned Gradio version.
 - **Frontend build.** It runs the same `tsc && vite build` that Vercel runs.
 - **Gated deploy.** The Hugging Face sync runs on `workflow_run` only after Build succeeds.
@@ -90,7 +90,7 @@ What a chat session gives you besides the conversation:
 - **No live dependencies.** LLM and VLM providers are patched at the call site, and hardware calls (TTS, audio, OS input) go to fakes or dry-run mode. The suite needs no model server, GPU, or API key.
 - **Offline agent evals** ([`tests/evals/`](tests/evals)). Seven canonical CAD tasks run through the real ReAct loop and gates with a scripted model on the mock engine: a primitive plus topology check, a plate with holes and a chamfer, a boolean cut, an assembly's manufacturing verdict (colliding and fixed), a zero-token rebuild, a two-turn edit (UI rebuild between turns, then `update_cad_parameters`) and a sketch build whose OCR misread is fixed for 0 tokens and drawn as a blueprint. Each records turns, the tool-schema token high-water mark per FSM phase, self-correction retries and geometry checks against hand-computed values. Subprocesses and network access are blocked while they run. They're part of pytest (about 5 s); `python scripts/run_offline_evals.py` prints the scorecard. They caught the wrap-up turn after a finished plan offering 10,336 tokens of tool schemas (more than a local model's 8k context); every turn of every phase is now held to the 2,000-token budget (planning 1,521, executing at most 1,850, wrap-up at most 1,795; optional tools fill only to 1,850), and any turn over it fails the suite.
 - **Live-model benchmark** ([`scripts/live_check.py`](scripts/live_check.py), [`tests/evals/live_cases.py`](tests/evals/live_cases.py)). Twelve parts in three tiers (baseline parts; multi-feature parts such as an enclosure with standoffs, lip and cutout; two- and three-turn revisions such as thickening walls or re-spacing holes while keeping fillets) run through the real loop with a real model, OpenRouter's free tier by default or a local Ollama/OpenAI-compatible server. Every turn is scored by code: each LLM call within the 2,000-token tool budget, the final solids (from the call log) measured for extents, volume, solid count, through-holes, hole sizes and positions in a cross-section and point probes, and STEP/STL exports that FreeCAD reads back as valid solids. Each case also has a scripted reference solution that pytest plays offline, so every assertion is known to be satisfiable. Results go to a table and a JSON report (`reports/live_eval/`). `python scripts/live_check.py --tier 1`; see `--help`. With `--engine freecad` every CAD call runs on real headless FreeCAD, and each turn is scored on the real OpenCASCADE B-rep: valid, closed, single solid, exact volume, and fillets and chamfers present as faces. All 12 reference solutions pass there too, after fixes for three places where the mock had been more lenient than the kernel. On real FreeCAD at $0.00, the free `nemotron-3.5-lightning` passes 2 of 9 smoke runs. The larger free `nemotron-3-ultra-550b-a55b`, now the default, passes 6 of 6. Its full runs scored **9 of 12** (Phase 15), **7 of 12** (Phase 16) and **11 of 24** with two runs per case (Phase 17), where 5 of the 12 cases passed in one run and failed in the other: a single run cannot rank code versions. Pooled, it passes 27 of 48 case runs. The same code and kernel score 2/9 or 6/6 on the same three cases depending on the model. Fully air-gapped on a local Ollama (8 GB GPU, every call on localhost, every prompt within a 5,500-token budget), `qwen2.5-coder:14b` and `:7b` each pass 1 of the 3 smoke cases with the minimal single-part tool profile (977 schema tokens, no planning step) and RC4's face-origin hints (the 7b was 0 of 3 in RC3, where 15 of its 22 failed calls gave hole centres from the plate's corner), while the free cloud model passes the same cases on the same code (2 of 3 in one RC4 run, the third passing on a re-run) ([white paper §5.3](docs/WHITE_PAPER.md); RC1's earlier local figures were mostly cloud calls, corrected there).
-- **Browser tests** ([`tests/e2e/`](tests/e2e)). Playwright drives the real UI against the real server with the mock CAD engine, a scripted model and a throwaway workspace ([`tests/e2e/mock_backend.py`](tests/e2e/mock_backend.py)): streaming, the cost bar, macro export, the BOM popover, a parametric rebuild and a 2D blueprint drawn on the mock engine. Run with `cd frontend && npx playwright test`.
+- **Browser tests** ([`tests/e2e/`](tests/e2e)). Playwright drives the real UI against the real server with the mock CAD engine, a scripted model and a throwaway workspace ([`tests/e2e/mock_backend.py`](tests/e2e/mock_backend.py)): streaming, the cost bar, macro export, the BOM popover, a parametric rebuild and a 2D blueprint drawn on the mock engine. Run with `cd frontend && npm run test:e2e` (from PowerShell on Windows).
 
 ## 4. Context management: 2,000-character rolling core memory
 
@@ -148,7 +148,7 @@ Run the test suite (no GPU, model server or API key needed):
 
 ```bash
 DANA_HEADLESS=true DANA_OS_DRY_RUN=1 python -m pytest
-cd frontend && npx playwright install chromium && npx playwright test   # UI tests, no FreeCAD or API key
+cd frontend && npx playwright install chromium && npm run test:e2e   # UI tests, no FreeCAD or API key (PowerShell on Windows)
 ```
 
 A two-minute walkthrough of the pipeline is scripted in [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md).
@@ -164,7 +164,8 @@ A two-minute walkthrough of the pipeline is scripted in [`DEMO_SCRIPT.md`](DEMO_
 | `dana/plugins/memory/` | Persistent core memory |
 | `frontend/` | React + TypeScript UI (Tauri desktop shell) |
 | `tests/` | pytest suite (mirrors the `dana/` layout); `tests/e2e/` Playwright; `tests/evals/` offline agent evals |
-| `docs/` | Architecture notes and design write-ups ([`ARCHITECTURE.md`](ARCHITECTURE.md)) |
+| `docs/` | Architecture notes, design write-ups ([`ARCHITECTURE.md`](ARCHITECTURE.md)), and headless API reference ([`docs/headless_api.md`](docs/headless_api.md)) |
+| `examples/` | Runnable zero-LLM headless Python & REST pipeline scripts |
 
 ## License
 

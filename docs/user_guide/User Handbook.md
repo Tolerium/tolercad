@@ -1,3 +1,7 @@
+> [!NOTE]
+> **Historical document (pre-CAD voice-agent handbook):** The voice modes and assistant workflows below predate TolerCAD.
+> For current usage and headless/API workflows, see [`README.md`](../../README.md) and [`docs/headless_api.md`](../headless_api.md).
+
 ## 🎛️ Operating Modes
 
 🟢 Chat Mode (Default) A lightweight, low-latency conversational mode powered by local Llama 3.2. It maintains a rolling memory buffer of your last 5 turns and possesses real-time situational awareness (including the current time, acknowledging you as Amirhosein, and reading live system CPU/RAM load). Tool calling and ReAct loops are strictly bypassed to guarantee fast responses.

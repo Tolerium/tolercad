@@ -13,17 +13,19 @@ are kept for history; read them as such.
 
 | File | About |
 |---|---|
+| [`headless_api.md`](headless_api.md) | Headless CLI, zero-LLM REST API, and Python CAD/manufacturing pipeline reference (with runnable [`../examples/`](../examples/)) |
 | [`../ARCHITECTURE.md`](../ARCHITECTURE.md) | System architecture and hard constraints (also returned to the agent by `read_system_architecture`) |
 | [`../SYSTEM_ARCHITECTURE_MAP.md`](../SYSTEM_ARCHITECTURE_MAP.md) | Detailed module map from the 2026-09 audit |
 | [`plugins.md`](plugins.md) | Writing a plugin (`manifest.json` + handlers) |
 | [`safety_and_hitl.md`](safety_and_hitl.md) | Dry-run, HITL approval and the panic switch |
-| [`setup.md`](setup.md) | Developer setup |
 | [`LICENSE_AUDIT.md`](LICENSE_AUDIT.md) | Dependency licences (2026-07 snapshot) |
 
 ## Historical (pre-CAD design)
 
 | File | Note |
 |---|---|
+| [`setup.md`](setup.md) | Pre-CAD setup guide (old repo URL, removed Tkinter GUI & `run.py`) |
+| [`user_guide/User Handbook.md`](user_guide/User%20Handbook.md) | Pre-CAD voice-assistant handbook |
 | [`architecture.md`](architecture.md) | The "local-first agentic voice OS" architecture |
 | [`WHITE_PAPER.md`](WHITE_PAPER.md) | "Cybernetic control plane" white paper; references removed packages |
 | [`SYSTEM_ARCHITECTURE_AUDIT.md`](SYSTEM_ARCHITECTURE_AUDIT.md) | Marked stale in place (2026-08-25) |
