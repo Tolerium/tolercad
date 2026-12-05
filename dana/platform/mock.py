@@ -2761,8 +2761,15 @@ class MockFreeCADEngine(BaseCADEngine):
             return {"ok": False, "error": f"create_feature_on_face: unknown operation '{operation}' — must be 'cut' or 'add'"}
         if countersink_diameter and ((shape or "").strip().lower() != "circle" or op != "cut"
                                      or float(countersink_diameter) <= 2 * float(radius or 0)):
-            return {"ok": False, "error": "create_feature_on_face: countersink_diameter needs a circle cut and must "
-                                          "exceed the hole's diameter"}
+            return {
+                "ok": False,
+                "error": (
+                    "create_feature_on_face: countersink_diameter needs a circle cut and must exceed "
+                    "the hole's diameter (2 x radius); radius is half the through-hole diameter "
+                    "(hole_diameter / 2, e.g., a 3.4 mm through-hole uses radius=1.7) — halve the "
+                    "through-hole diameter for radius rather than raising countersink_diameter above spec"
+                ),
+            }
         shape_key = (shape or "").strip().lower()
         if shape_key not in ("circle", "rectangle"):
             return {"ok": False, "error": f"create_feature_on_face: unknown shape '{shape}' — must be 'circle' or 'rectangle'"}

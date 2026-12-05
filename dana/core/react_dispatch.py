@@ -5837,8 +5837,10 @@ def _tool_create_freecad_feature_on_face(args: dict[str, Any], engine: Any, _cp:
             return {
                 "ok": False,
                 "error": f"create_freecad_feature_on_face: countersink_diameter ({countersink:g}) must be > 2 x radius "
-                f"= {2 * radius:g} (the through-hole's diameter); radius is the through-hole's radius, "
-                "countersink_diameter the cone's diameter at the face",
+                f"= {2 * radius:g} (the through-hole's diameter); radius is HALF the through-hole diameter "
+                "(hole_diameter / 2, e.g., a 3.4 mm through-hole uses radius=1.7) — halve the through-hole "
+                "diameter for radius rather than raising countersink_diameter above spec; countersink_diameter "
+                "is the cone's diameter at the face",
             }
         extra["countersink_diameter"] = countersink
     if args.get("positions") not in (None, "", []):

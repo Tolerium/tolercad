@@ -92,9 +92,13 @@ from dana.core.model_provider import (  # noqa: E402
 from dana.plugins.planning.task_board import create_plan as _tb_create_plan  # noqa: E402
 from dana.plugins.planning.task_board import get_active_plan as _tb_get_active_plan  # noqa: E402
 from dana.core.routing_config import cloud_allowed  # noqa: E402
-from dana.core.tool_json_repair import looks_like_unparsed_tool_call  # noqa: E402
+from dana.core.tool_json_repair import (  # noqa: E402
+    looks_like_unparsed_tool_call,
+    missing_minimal_requested_ops,
+)
 from dana.core.tool_profiles import minimal_profile_active  # noqa: E402
 from dana.core.react_dispatch import (  # noqa: E402
+    minimal_profile_tool_ids,
     set_live_cad_state,
     TOOL_HANDLERS,
     ToolResult,
@@ -1065,6 +1069,20 @@ def _resolve_parameter_overrides(session: dict[str, Any], arguments: Any) -> tup
     if raw is None and target and arguments.get("parameter_name") and "new_value" in arguments:
         raw = {f"{target}.{arguments['parameter_name']}": arguments["new_value"]}
     if not isinstance(raw, dict) or not raw:
+        # Local 7B/14B models sometimes omit the `overrides` wrapper and pass
+        # flat `<id>.<param>` keys directly (e.g. `{"4.spacing_u": 34}`).
+        reserved = {"overrides", "object_name", "target_object", "parameter_name", "new_value"}
+        flat_overrides = {
+            k: v
+            for k, v in arguments.items()
+            if isinstance(k, str)
+            and k not in reserved
+            and "." in k
+            and isinstance(v, (int, float, str, bool))
+        }
+        if flat_overrides:
+            raw = flat_overrides
+    if not isinstance(raw, dict) or not raw:
         return {}, (
             'Call it as update_cad_parameters(overrides={"<id or label>": <number>}), '
             f'e.g. {{"{params[0]["id"]}": {params[0]["value"]:g}}}. Editable: {known}'
@@ -1377,6 +1395,27 @@ _MALFORMED_TOOL_CALL_NUDGE = (
 _MALFORMED_TOOL_CALL_EXHAUSTED = (
     "I could not format a valid tool call after retrying. Please try again or break the last step into smaller parts."
 )
+_MAX_MISSING_FEATURE_NUDGES = 1
+
+
+def _missing_minimal_ops_for_turn(
+    session: dict[str, Any],
+    last_failure: tuple[str, str, int] | None,
+) -> list[str]:
+    """Requested minimal-profile finishing/boolean ops missing before exit."""
+    if not minimal_profile_active() or last_failure is not None:
+        return []
+    if not session.get("turn_cad_progress"):
+        return []
+    hidden = frozenset(session.get("hidden_tool_ids") or ())
+    offered = minimal_profile_tool_ids(session.get("session_id")) - hidden
+    return missing_minimal_requested_ops(
+        str(session.get("turn_user_text") or ""),
+        session.get("turn_succeeded_tools") or set(),
+        session.get("turn_succeeded_edge_ops") or set(),
+        offered,
+        succeeded_boolean_ops=session.get("turn_succeeded_boolean_ops") or set(),
+    )
 
 
 def _unfinished_cad_request(session: dict[str, Any], content: str) -> bool:
@@ -2070,6 +2109,15 @@ async def _execute_and_continue(
 
     if result.ok:
         _collapse_resolved_retry(messages, call.tool_id)
+        session.setdefault("turn_succeeded_tools", set()).add(call.tool_id)
+        if call.tool_id == "perform_freecad_edge_operation":
+            op_name = str((call.arguments or {}).get("operation") or "").strip().lower()
+            if op_name:
+                session.setdefault("turn_succeeded_edge_ops", set()).add(op_name)
+        elif call.tool_id == "perform_freecad_boolean":
+            op_name = str((call.arguments or {}).get("operation") or "").strip().lower()
+            if op_name:
+                session.setdefault("turn_succeeded_boolean_ops", set()).add(op_name)
         if call.tool_id in _CAD_PROGRESS_TOOLS:
             session["turn_cad_progress"] = True  # RC3: see _unfinished_cad_request
 
@@ -2835,11 +2883,19 @@ async def _run_react_loop(
         on_delta=streamer,
     )
     session["active_stream"] = None
+    missing_minimal_ops = _missing_minimal_ops_for_turn(session, last_failure) if turn.kind == "final" else []
+    will_nudge_missing_features = bool(
+        missing_minimal_ops
+        and session.get("missing_feature_nudges", 0) < _MAX_MISSING_FEATURE_NUDGES
+        and not looks_like_unparsed_tool_call(turn.content)
+        and bool((turn.content or "").strip())
+    )
     streamer.close(
         discard=(
             turn.kind != "final"
             or bool(session.get("abort_requested"))
             or looks_like_unparsed_tool_call(turn.content)
+            or will_nudge_missing_features
         )
     )
     await streamer.drain()  # every delta/reset before any later event, the final message included
@@ -3088,6 +3144,37 @@ async def _run_react_loop(
                 )
                 return
             content = f"{content}\n\nNote: no CAD tool call succeeded this turn, so nothing was built or changed."
+
+        if will_nudge_missing_features:
+            session["missing_feature_nudges"] = session.get("missing_feature_nudges", 0) + 1
+            await _dag_complete(
+                websocket,
+                node_id,
+                "error",
+                {"final": True, "rejected": "missing_minimal_features", "missing": missing_minimal_ops},
+                parse_ms,
+            )
+            telemetry.log_error(
+                stage="missing_minimal_features_nudged",
+                missing=missing_minimal_ops,
+                iteration=loop_count + 1,
+            )
+            missing_list = ", ".join(missing_minimal_ops)
+            messages.append({"role": "assistant", "content": content})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        f"You ended early before applying requested operation(s): {missing_list}. "
+                        f"Finish building/fusing any remaining requested geometry and apply {missing_list} "
+                        "on the latest solid name before concluding."
+                    ),
+                }
+            )
+            await _run_react_loop(
+                websocket, session, messages, loop_count + 1, last_failure=last_failure, last_call=last_call
+            )
+            return
 
         loose = _loose_solids_report(session)
         if loose and session.get("loose_solid_nudges", 0) and _SEPARATE_BODIES_REPLY.search(content):
@@ -3538,6 +3625,10 @@ async def _process_user_text(
     # RC3 raw-text-plan nudge (_unfinished_cad_request): per-turn state.
     session["prose_nudges"] = 0
     session["malformed_tool_call_retries"] = 0
+    session["missing_feature_nudges"] = 0
+    session["turn_succeeded_tools"] = set()
+    session["turn_succeeded_edge_ops"] = set()
+    session["turn_succeeded_boolean_ops"] = set()
     session["turn_cad_progress"] = False
 
     # Pre-Seed Domain Capabilities (see _looks_cad_related above) — before

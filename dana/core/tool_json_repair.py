@@ -221,11 +221,73 @@ def looks_like_unparsed_tool_call(content: str | None) -> bool:
     return False
 
 
+_NEGATED_OP_PREFIX = r"(?P<neg>\b(?:no|without|skip|remove|don't|do\s+not|avoid)\s+(?:any\s+|a\s+|the\s+)?)?"
+_FILLET_REQ_RE = re.compile(rf"{_NEGATED_OP_PREFIX}\b(?:fillets?|filleted)\b", re.IGNORECASE)
+_CHAMFER_REQ_RE = re.compile(rf"{_NEGATED_OP_PREFIX}\b(?:chamfers?|chamfered)\b", re.IGNORECASE)
+_UNION_REQ_RE = re.compile(rf"{_NEGATED_OP_PREFIX}\b(?:boolean\s+)?(?:union|fuse|fused)\b", re.IGNORECASE)
+
+
+def _has_positive_mention(pattern: re.Pattern[str], text: str) -> bool:
+    return any(match.group("neg") is None for match in pattern.finditer(text))
+
+
+def missing_minimal_requested_ops(
+    user_prompt: str,
+    succeeded_tools: set[str] | frozenset[str],
+    succeeded_edge_ops: set[str] | frozenset[str],
+    offered_tools: set[str] | frozenset[str],
+    *,
+    succeeded_boolean_ops: set[str] | frozenset[str] | None = None,
+) -> list[str]:
+    """Requested CAD finishing/boolean ops from ``user_prompt`` that have not
+    yet succeeded in this minimal-profile turn.
+
+    Only checks operations whose backing tool is present in ``offered_tools``:
+    - ``perform_freecad_boolean`` for union/fuse
+    - ``perform_freecad_edge_operation`` for fillet and chamfer
+
+    Returns ``[]`` on pure parameter-edit turns (``update_cad_parameters``
+    succeeded) or when all requested offered operations have already succeeded.
+    """
+    if not user_prompt or not user_prompt.strip():
+        return []
+    if "update_cad_parameters" in succeeded_tools:
+        return []
+
+    edge_ops = {op.strip().lower() for op in succeeded_edge_ops}
+    if succeeded_boolean_ops is not None:
+        union_done = bool({"union", "fuse"} & {op.strip().lower() for op in succeeded_boolean_ops})
+    else:
+        union_done = "perform_freecad_boolean" in succeeded_tools
+
+    missing: list[str] = []
+    if (
+        "perform_freecad_boolean" in offered_tools
+        and _has_positive_mention(_UNION_REQ_RE, user_prompt)
+        and not union_done
+    ):
+        missing.append("boolean union")
+    if (
+        "perform_freecad_edge_operation" in offered_tools
+        and _has_positive_mention(_FILLET_REQ_RE, user_prompt)
+        and "fillet" not in edge_ops
+    ):
+        missing.append("fillet")
+    if (
+        "perform_freecad_edge_operation" in offered_tools
+        and _has_positive_mention(_CHAMFER_REQ_RE, user_prompt)
+        and "chamfer" not in edge_ops
+    ):
+        missing.append("chamfer")
+    return missing
+
+
 __all__ = (
     "MAX_AST_DEPTH",
     "MAX_AST_NODES",
     "MAX_EXPR_LENGTH",
     "loads_json_with_arithmetic_repair",
     "looks_like_unparsed_tool_call",
+    "missing_minimal_requested_ops",
     "repair_json_inline_arithmetic",
 )
