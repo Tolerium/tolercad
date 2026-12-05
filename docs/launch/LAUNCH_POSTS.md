@@ -5,7 +5,7 @@ Founder/contact: Amirhosein Mohaddesi — [LinkedIn](https://www.linkedin.com/in
 **Media to attach.** The four print photos are in the repo at `website/public/images/prints/` (`t1_mounting_plate_print.jpg`, `t2_cable_clamp_print.jpg`, `t2_enclosure_print.jpg`, `t3_hole_spacing_fillets_print.jpg`; EXIF already stripped). A print-bed clip, if you have one, goes in `C:\Users\Amix\Desktop\TolerCAD_Print_Videos\ready_for_launch\` (kept outside git). The DFM drawer with the Print Readiness card is `website/public/images/toler-cad-dfm-breakdown.png`.
 
 **Numbers used below** are from the v1.1.0 release notes, which state each number's scope:
-- 2,052 pytest tests passed, 3 skipped
+- 2,147 pytest tests passed, 3 skipped (commit 5765569 baseline)
 - 0/68 offline turns over 2,000 tool-schema tokens; 0 tokens added in v1.1; minimal profile 977
 - analytical estimates within 2.0 % of real MK4S slices
 - 4 parts → 2 plates under a 110-minute cap, sliced at 97.5 and 80.7 min
@@ -25,12 +25,12 @@ The print run showed me the gap between "verified STL" and "printing":
 - every job had a hard 2-hour limit.
 
 v1.1 turns that friction into code, still with zero LLM calls:
-- Six printer profiles (Prusa, Bambu, Voron, UltiMaker, generic Marlin) plus your own; printers ranked per part by bed fit, enclosure need and time cap.
+- Seven printer profiles (Prusa MK4S standard and High Flow 0.4 mm, Bambu, Voron, UltiMaker, generic Marlin) plus your own; printers ranked per part by bed fit, enclosure need and time cap.
 - A Print Readiness card: time, filament, supports, brim, each with its reason, and a badge saying whether a real slicer verified the numbers. Switching printers sends no request to the model.
 - Deterministic .3MF plate packing under a time cap: the four parts became 2 plates, which PrusaSlicer sliced in place at 97.5 and 80.7 min, under the 2-hour limit.
 - G-code only after you confirm the exact machine, and only from a real slicer.
 
-The evidence and the limits are both public. 2,052 tests pass; 0 tokens were added to the LLM tool schemas; the analytical estimate is within 2 % of real MK4S slices. The parts are printed but not caliper-measured yet. Third-party slicers beyond PrusaSlicer are covered by the standard 3MF format and a scripted CLI test, not by hands-on runs.
+The evidence and the limits are both public. 2,147 tests pass; 0 tokens were added to the LLM tool schemas; the analytical estimate is within 2 % of real MK4S slices. The parts are printed but not caliper-measured yet. Third-party slicers beyond PrusaSlicer are covered by the standard 3MF format and a scripted CLI test, not by hands-on runs.
 
 Product: https://tolerium.github.io/tolercad/
 Code and release notes: https://github.com/tolerium/tolercad
@@ -53,7 +53,7 @@ For v1.1 I printed the four benchmark parts on a public-library Prusa MK4S [phot
 - **The library caps each job at 2 hours.**
 
 What v1.1 adds, all deterministic and outside the LLM's tool schemas (0 tokens added; 0/68 offline turns over the 2,000-token budget):
-- **Profiles:** six printer profiles plus JSON/YAML custom profiles, and a pass/warn/reject printer recommendation.
+- **Profiles:** seven printer profiles (including Prusa MK4S standard and High Flow 0.4 mm) plus JSON/YAML custom profiles, and a pass/warn/reject printer recommendation.
 - **Supports:** an overhang needs support when it reaches more than 6 mm from the wall or bed it builds from. That is half a 12 mm bridge, a hole roof up to about Ø17, or a 6 mm cantilever. All four printed parts pass; synthetic cantilevers and wide bores are flagged.
 - **Analytical estimates:** half the profile's flow ceiling plus 7 s per layer, within 2.0 % of real MK4S slices on the four parts. Every estimate is labelled slicer-verified or analytical.
 - **Plate packing:** MaxRects packing onto the fewest plates under a time cap, written as standard .3MF. Four parts on an MK4S under 110 min gave 2 plates, sliced in place at 97.5 / 80.7 min.
@@ -81,7 +81,7 @@ The DFM gate had warned about three features, and all of them printed: [say whet
 PrusaSlicer also reports no stability issue on them without supports. So v1.1's support check measures something more useful than overhang share. Each overhang region gets anchored edges (resting on the bed, or with solid probed just below), and the check measures how far the region reaches from them. The clamp's Ø10.6 bore roof reaches 3.5 mm and passes; a 15 mm cantilever is flagged.
 
 Also new:
-- six printer profiles, plus your own;
+- seven printer profiles (including Prusa MK4S standard and High Flow 0.4 mm), plus your own;
 - deterministic .3MF plate packing under a per-job time cap;
 - G-code only after an explicit machine confirmation.
 
@@ -122,7 +122,7 @@ Repo: https://github.com/tolerium/tolercad · Benchmarks: https://tolerium.githu
 
 If you prototype robot brackets, clamps and enclosures at a makerspace, the hard part is often the last step rather than CAD itself: which printer, which plate, and will it finish inside the time slot.
 
-TolerCAD already exported URDF, a costed BOM with a tip-over check, and STEP/STL from verified FreeCAD solids. v1.1 adds deterministic print readiness for six common printers, and packs parts onto .3MF plates that each fit a per-job time cap. Our four test parts became two plates under a 2-hour library limit (97.5 and 80.7 min when sliced). All four are printed on a Prusa MK4S. [attach photos/video]
+TolerCAD already exported URDF, a costed BOM with a tip-over check, and STEP/STL from verified FreeCAD solids. v1.1 adds deterministic print readiness for seven common printer profiles (including Prusa MK4S standard and High Flow 0.4 mm), and packs parts onto .3MF plates that each fit a per-job time cap. Our four test parts became two plates under a 2-hour library limit (97.5 and 80.7 min when sliced). All four are printed on a Prusa MK4S. [attach photos/video]
 
 No LLM call is involved in any of it. G-code is only exported after you confirm the exact machine, through a real slicer.
 
