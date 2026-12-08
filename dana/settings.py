@@ -16,19 +16,15 @@ DEFAULT_FLAGS: dict[str, Any] = {
     "enable_dynamic_tool_synthesis": True,
     # OTA / hot-update: "silent" auto-stages patches; "manual" waits for Hot Apply.
     "auto_update_mode": "manual",
-    # Public release: English-only STT / reply / TTS.
+    # Public release: English-only replies.
     "assistant_language": "en",
-    # HF Whisper.generate language id (English lock).
-    "whisper_language": "english",
     # IANA timezone (e.g. America/Los_Angeles) for local clock + kickoff conversion.
     "timezone": "America/Los_Angeles",
     # Human place label spoken in answers (city / region).
     "home_city": "",
     "home_region": "",
-    # When False, boot to tray/orb only (main dashboard stays hidden).
+    # When False, boot to tray only (main dashboard stays hidden).
     "open_window_on_startup": True,
-    # Default Piper voice id (hfc_female — CC BY-NC-SA). Override via DANA_PIPER_VOICE.
-    "piper_voice": "en_US-hfc_female-medium",
     # Hybrid Broker: optional cloud-assisted DAG / epic planning (workers stay local).
     # Default False — Dānā remains 100% offline unless the user explicitly enables this.
     "hybrid_planner_enabled": False,
@@ -39,12 +35,6 @@ def get_assistant_language() -> str:
     """Return assistant language lock (public release: always ``en``)."""
     _ = load_dana_settings().get("assistant_language")
     return "en"
-
-
-def get_whisper_language() -> str:
-    """HF transformers Whisper language id (public release: always English)."""
-    _ = load_dana_settings()
-    return "english"
 
 
 def resolve_reply_lang(user_text: str = "") -> str:

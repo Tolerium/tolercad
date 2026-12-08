@@ -48,10 +48,8 @@ CAPTURES_DIR: Path = DANA_WORKSPACE / "captures"
 # business reaching any of that, so it gets a narrower, dedicated root.
 AGENT_WORKSPACE_DIR: Path = DANA_WORKSPACE / "agent_workspace"
 
-# --- Repo-local (config / models / vault / async ledger) ---
+# --- Repo-local (config / models / async ledger) ---
 
-
-TTS_MODELS_DIR: Path = PROJECT_ROOT / "tts_models"
 
 SETTINGS_PATH: Path = PROJECT_ROOT / "settings.json"
 

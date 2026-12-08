@@ -9,7 +9,7 @@ import type {
   TopologyGraph,
 } from "../lib/useChatSocket";
 
-export type PluginId = "cad" | "workspace" | "coder";
+export type PluginId = "cad" | "workspace";
 
 // Shared props every plugin component receives, whether it's rendered
 // inline in the main window or as the sole contents of a spawned window.

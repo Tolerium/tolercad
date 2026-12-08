@@ -19,8 +19,7 @@ for _sub in ("scripts", "scripts/diagnostics"):
     if Path(_p).is_dir() and _p not in sys.path:
         sys.path.insert(0, _p)
 
-import dana.audio.multi_voice_tts as _multi_voice_tts_module  # noqa: E402 — needs the sys.path bootstrap above first
-import dana.core.react_dispatch as _react_dispatch_module  # noqa: E402
+import dana.core.react_dispatch as _react_dispatch_module  # noqa: E402 — needs the sys.path bootstrap above first
 import dana.plugins.os.file_system as _file_system_module  # noqa: E402
 import dana.plugins.planning.task_board as _task_board_module  # noqa: E402
 from workspace_isolation import (  # noqa: E402 — tests/ is on sys.path (rootdir conftest)
@@ -40,28 +39,6 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "asyncio: async test body (executed via asyncio.wait_for)",
     )
-    config.addinivalue_line(
-        "markers",
-        "requires_audio_output: needs a real audio output device; skipped when sounddevice finds none (e.g. CI)",
-    )
-
-
-def _has_audio_output_device() -> bool:
-    try:
-        import sounddevice as sd
-
-        sd.query_devices(kind="output")
-    except Exception:  # noqa: BLE001 — no PortAudio, no devices, or no default output
-        return False
-    return True
-
-
-def pytest_runtest_setup(item: pytest.Item) -> None:
-    # Without an output device, sd.OutputStream fails immediately and playback
-    # returns before any simulated barge-in can fire, so these tests can't
-    # measure what they're meant to.
-    if item.get_closest_marker("requires_audio_output") and not _has_audio_output_device():
-        pytest.skip("no audio output device available")
 
 
 _REAL_WORKSPACE_BEFORE: dict[str, tuple[int, int]] = {}
@@ -108,58 +85,6 @@ def _isolate_workspace_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         monkeypatch.setattr(module, attr, replacement)
     # file_system's sandbox root must exist before its first resolve.
     Path(_file_system_module._SANDBOX_ROOT).mkdir(parents=True, exist_ok=True)
-
-
-@pytest.fixture(autouse=True)
-def _mock_tts_hardware_call(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Global safety net: dana.audio.multi_voice_tts._synthesize_pyttsx3 is a
-    real, synchronous call into Windows SAPI via the pyttsx3/COM bridge —
-    hardware/OS-integration code with no business running in a test suite
-    regardless of whether it happens to be fast or slow on any given
-    machine. EVERY test that drives a real /ws/chat turn ending in a
-    plain-text assistant reply hits this path (the "dana" receptionist
-    voice falls through to it whenever Piper isn't available in this
-    environment) — not just tests/audio's own dedicated TTS tests — so
-    this is a global, autouse fixture, not a per-file one.
-
-    Correction on an earlier live-debugging session's conclusion: this
-    call was originally suspected to be THE cause of a hang in
-    tests/api/test_chat_attachments.py. Isolated properly afterward (by
-    replacing dana.api.server._speak_reply — the caller of this whole TTS
-    pipeline — with a no-op and confirming the hang PERSISTED): the actual
-    cause was unrelated (see _disable_context_distillation below). This
-    mock is kept anyway on its own merits — a hardware/COM call is exactly
-    the kind of thing a test suite should never depend on being fast, or
-    even present, on every machine that runs it — but it is a defensive
-    good practice here, not the fix for that specific incident.
-
-    Writes the SAME silence-placeholder WAV synthesize_speech's own
-    fallback path already writes on a genuine pyttsx3 failure
-    (_write_silence_wav) — a real, valid (if silent) WAV file, never empty/
-    malformed bytes — so any downstream code that reads the returned Path
-    back still sees a well-formed file. Returns True (matching
-    _synthesize_pyttsx3's own real return type), so synthesize_speech's
-    success branch runs, not its own "wrote silence placeholder" failure-
-    fallback branch — the TTS *logic* actually fires and is exercised, only
-    the hardware call itself is short-circuited.
-    """
-
-    def _fake_synthesize_pyttsx3(text: str, dest: Path, *, prefer_male: bool, rate: int = 165) -> bool:
-        _multi_voice_tts_module._write_silence_wav(dest, duration_s=0.05)
-        return True
-
-    monkeypatch.setattr(_multi_voice_tts_module, "_synthesize_pyttsx3", _fake_synthesize_pyttsx3)
-
-    # Piper is tried FIRST for the "dana" receptionist voice (synthesize_
-    # speech's own branch order) — confirmed live this environment has a
-    # real ONNX model on disk (tts_models/en_US-hfc_female-medium.onnx), so
-    # every "dana" voice turn was running REAL neural TTS inference before
-    # ever reaching the pyttsx3 mock above, real CPU cost multiplying across
-    # every plain-text assistant turn in a test run. Short-circuited the
-    # same way: pretend unavailable so synthesize_speech falls through to
-    # the (now mocked) pyttsx3 path immediately, same as a real environment
-    # with no Piper model installed.
-    monkeypatch.setattr(_multi_voice_tts_module, "_synthesize_piper", lambda text, dest: False)
 
 
 @pytest.fixture(autouse=True)
@@ -290,10 +215,9 @@ def _clear_session_state() -> None:
     server = sys.modules.get("dana.api.server")
     if server is not None:
         # Per-connection session dicts (CadCallLog, turn queue, HITL state)
-        # and the mesh/audio download tokens.
+        # and the mesh download tokens.
         server._active_sessions.clear()
         server._MESH_REGISTRY.clear()
-        server._AUDIO_REGISTRY.clear()
 
 
 @pytest.fixture(autouse=True)

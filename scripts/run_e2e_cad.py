@@ -176,13 +176,6 @@ _CI_PREAPPROVED_TOOLS: frozenset[str] = frozenset(
         # run reached this exact HITL suspension one step from actually
         # exercising the URDF/ROS2 export path this harness exists to cover).
         "export_assembly_to_urdf",
-        # generate_simulation_wrapper (the sanitized target of the "generate
-        # a ROS2 simulation wrapper" task) is the final step of the same
-        # CAD-to-robotics pipeline the five entries above exist to cover --
-        # same rationale, same gap pattern (confirmed live: a full run
-        # reached export_assembly_to_urdf successfully, one task later hit
-        # this exact HITL suspension on the very last step).
-        "generate_simulation_wrapper",
     }
 )
 

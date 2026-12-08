@@ -118,15 +118,11 @@ def _harden_tool_registry() -> None:
     # tools), and on this host "a LAN address" means the Space's own network.
     for tool_id in (
         "execute_terminal_command",
-        "execute_code_task",
-        "search_codebase",
         "dispatch_to_printer",
         "pause_print",
         "emergency_stop",
     ):
         react_dispatch.TOOL_HANDLERS.pop(tool_id, None)
-    for tool_id in ("execute_code_task", "search_codebase"):
-        react_dispatch._PLUGIN_TOOL_SCHEMAS.pop(tool_id, None)
     react_dispatch._tool_ids_for_plugins.cache_clear()
     react_dispatch._llm_tools_schema_cached.cache_clear()
 

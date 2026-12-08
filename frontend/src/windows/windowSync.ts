@@ -11,7 +11,6 @@ import type {
   RebuildStatus,
   ServerEvent,
   TopologyGraph,
-  VoiceState,
 } from "../lib/useChatSocket";
 import type { SecretRecord } from "../secrets/types";
 
@@ -37,7 +36,6 @@ import type { SecretRecord } from "../secrets/types";
 const SYNC_EVENT = "dana://sync";
 const CHILD_READY_EVENT = "dana://child-ready";
 const CAD_SELECT_EVENT = "dana://cad-select";
-const ORB_ACTIVATE_EVENT = "dana://orb-activate";
 const CAD_EXPORT_MACRO_EVENT = "dana://cad-export-macro";
 const CAD_REBUILD_EVENT = "dana://cad-rebuild";
 
@@ -80,15 +78,9 @@ export function deliverablesLog(log: ServerEvent[]): ServerEvent[] {
   return log.filter((e) => keep.has(e));
 }
 
-export type VoiceSyncState = {
-  state: VoiceState;
-  transcript: string;
-};
-
 export type SyncPayload = {
   secrets: Record<string, SecretRecord>;
   plugin: PluginSyncState | null;
-  voice: VoiceSyncState;
 };
 
 function pluginWindowLabel(pluginId: PluginId): string {
@@ -218,42 +210,4 @@ export function usePluginWindowSync(): {
   }, []);
 
   return { payload, sendSelect, sendExportMacro, sendRebuild };
-}
-
-/**
- * Main-window hook: forwards an orb click/hotkey made in the *spawned* orb
- * window back into the real requestListen()/cancelListen() handler (the one
- * wired to the socket) — mirrors useForwardedPluginSelect's role for CAD.
- */
-export function useForwardedOrbActivate(onActivate: () => void): void {
-  useEffect(() => {
-    if (!isTauri()) return;
-    let unlisten: UnlistenFn | undefined;
-    listen(ORB_ACTIVATE_EVENT, () => onActivate()).then((fn) => {
-      unlisten = fn;
-    });
-    return () => unlisten?.();
-  }, [onActivate]);
-}
-
-/** Orb-window hook: mirrors the main window's voice state, and relays clicks back to it. */
-export function useOrbWindowSync(): { voice: VoiceSyncState | null; activate: () => void } {
-  const [voice, setVoice] = useState<VoiceSyncState | null>(null);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    let unlisten: UnlistenFn | undefined;
-    listen<SyncPayload>(SYNC_EVENT, (event) => setVoice(event.payload.voice)).then((fn) => {
-      unlisten = fn;
-      emit(CHILD_READY_EVENT).catch(() => {});
-    });
-    return () => unlisten?.();
-  }, []);
-
-  const activate = useCallback(() => {
-    if (!isTauri()) return;
-    emit(ORB_ACTIVATE_EVENT).catch(() => {});
-  }, []);
-
-  return { voice, activate };
 }

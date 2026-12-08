@@ -190,8 +190,6 @@ export type ServerEvent =
         diff?: string;
       };
     }
-  | { type: "voice_state"; state: VoiceState; transcript: string }
-  | { type: "assistant_audio"; audio_url: string }
   | { type: "server_log"; stream: "stdout" | "stderr"; line: string }
   // Reply to exportPythonScript(): the session's replayable FreeCAD macro.
   // `download_url` is dana.api.cad's session-scoped download route.
@@ -268,8 +266,6 @@ const INITIAL_MEMORY_STATE: MemoryState = {};
 function toPlanState(wire: PlanWire): PlanState {
   return { objective: wire.objective, tasks: wire.tasks, currentTaskId: wire.current_task_id };
 }
-
-export type VoiceState = "idle" | "listening" | "processing" | "speaking";
 
 export type HitlRequest = {
   requestId: string;
@@ -382,12 +378,7 @@ export function useChatSocket(
   const [parameters, setParameters] = useState<ParameterTable>(EMPTY_PARAMETERS);
   const [rebuildStatus, setRebuildStatus] = useState<RebuildStatus>({ state: "idle" });
   const [cameraTarget, setCameraTarget] = useState<CameraTarget | null>(null);
-  const [voiceState, setVoiceState] = useState<{ state: VoiceState; transcript: string }>({
-    state: "idle",
-    transcript: "",
-  });
   const pendingImageUrlRef = useRef<string | null>(null);
-  const replyAudioRef = useRef<HTMLAudioElement | null>(null);
   // The CURRENT turn's in-flight Agent Activity feed — mutated via this ref
   // (not just the mirrored `liveActivity` state below) so "tool_dispatch_end"
   // and the "assistant_message" handler always see the latest entries even
@@ -693,29 +684,6 @@ export function useChatSocket(
         case "topology_update":
           setTopologyGraph(data.graph);
           break;
-        case "voice_state":
-          setVoiceState({ state: data.state, transcript: data.transcript });
-          break;
-        case "assistant_audio": {
-          // Server already broadcast voice_state "speaking" alongside this
-          // message (see dana/api/server.py's _speak_reply) — playing it
-          // back is this client's job; telling the backend playback ended
-          // (so it can go back to "idle" and re-arm VoiceService for the
-          // next push-to-talk cycle) is done via the "ended"/"error"
-          // handlers below, not by guessing a duration up front.
-          replyAudioRef.current?.pause();
-          const audio = new Audio(resolveApiUrl(data.audio_url));
-          replyAudioRef.current = audio;
-          const notifyDone = () => {
-            if (socketRef.current?.readyState === WebSocket.OPEN) {
-              socketRef.current.send(JSON.stringify({ type: "audio_playback_complete" }));
-            }
-          };
-          audio.addEventListener("ended", notifyDone, { once: true });
-          audio.addEventListener("error", notifyDone, { once: true });
-          audio.play().catch(notifyDone); // e.g. autoplay blocked — don't strand voice_state on "speaking"
-          break;
-        }
         case "hitl_approval_required": {
           setTurnActive(true);
           const p = data.payload;
@@ -807,19 +775,6 @@ export function useChatSocket(
     clearStream();
   }, [clearStream]);
 
-  // AssistiveOrb click/hotkey entry points — see dana/services/voice_service.py's
-  // push-to-talk docstring. "listen" is a no-op backend-side unless
-  // currently idle; "cancel" only does anything while actively listening.
-  const requestListen = useCallback(() => {
-    if (socketRef.current?.readyState !== WebSocket.OPEN) return;
-    socketRef.current.send(JSON.stringify({ type: "voice_control", action: "listen" }));
-  }, []);
-
-  const cancelListen = useCallback(() => {
-    if (socketRef.current?.readyState !== WebSocket.OPEN) return;
-    socketRef.current.send(JSON.stringify({ type: "voice_control", action: "cancel" }));
-  }, []);
-
   const sendSelection = useCallback((selection: CanvasSelection) => {
     if (socketRef.current?.readyState !== WebSocket.OPEN) return;
     socketRef.current.send(
@@ -888,7 +843,6 @@ export function useChatSocket(
     topologyGraph,
     meshUrl,
     cameraTarget,
-    voiceState,
     liveActivity,
     turnActive,
     isThinking,
@@ -899,8 +853,6 @@ export function useChatSocket(
     abortTurn,
     sendSelection,
     respondHitl,
-    requestListen,
-    cancelListen,
     setAutoApprove,
     // Typed optional so transports without a socket (useGradioChat) can omit them.
     exportPythonScript: exportPythonScript as (() => void) | undefined,

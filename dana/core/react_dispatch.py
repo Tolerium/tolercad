@@ -834,7 +834,6 @@ _TOOL_NAME_ALIASES: dict[str, str] = {
     # add_parts_to_assembly/position_assembly_part/apply_assembly_constraint
     # to _FREECAD_ESSENTIAL_TOOL_IDS FIRST if this alias is ever added.
     "urdf": "export_assembly_to_urdf",
-    "wrapper": "generate_simulation_wrapper",
     # Full-string literal, NOT a new token — confirmed live twice now
     # (dana_runtime.log, two independent rover-assembly runs) that the
     # model's guess for "export this assembly to a URDF file" is this
@@ -5716,42 +5715,6 @@ def _tool_generate_assembly_bom(args: dict[str, Any], engine: Any, _cp: Any) -> 
     )
 
 
-_SIM_TARGET_PLATFORMS = frozenset({"isaac_sim", "gazebo", "ros2", "webots"})
-
-
-def _tool_generate_simulation_wrapper(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
-    from dana.tools.sim_wrapper_generator import generate_simulation_wrapper
-
-    assembly_name = str(args.get("assembly_name") or "").strip()
-    if not assembly_name:
-        return {"ok": False, "error": "generate_simulation_wrapper requires assembly_name"}
-    target_platform = str(args.get("target_platform") or "").strip().lower()
-    if target_platform not in _SIM_TARGET_PLATFORMS:
-        return {
-            "ok": False,
-            "error": f"generate_simulation_wrapper: target_platform must be one of {sorted(_SIM_TARGET_PLATFORMS)}",
-        }
-    urdf_path = str(args.get("urdf_path") or "").strip()
-    if not urdf_path:
-        return {"ok": False, "error": "generate_simulation_wrapper requires urdf_path"}
-    # assembly_name is a cosmetic label here (the output filename / robot
-    # class name fallback), not a reference to a still-live session object —
-    # urdf_path (validated inside generate_simulation_wrapper itself, same
-    # hallucinated-path guard as generate_urdf_assembly's own mesh_path) is
-    # the actual source of truth this tool loads from, so unlike every
-    # other assembly_name argument above, this one deliberately does NOT go
-    # through _object_registry()/resolve_living_leaf.
-    output_path = args.get("output_path")
-    return json.loads(
-        generate_simulation_wrapper(
-            assembly_name,
-            target_platform,
-            urdf_path,
-            str(output_path).strip() if output_path else None,
-        )
-    )
-
-
 def _tool_delete_freecad_object(args: dict[str, Any], engine: Any, _cp: Any) -> dict[str, Any]:
     """Phase 14: the loose-solid guard's cleanup path. Dispatch has already
     refused a solid something was built on and expanded ``object_names`` to
@@ -5973,7 +5936,6 @@ TOOL_HANDLERS: dict[str, Callable[[dict[str, Any], Any, Any], dict[str, Any]]] =
     "validate_assembly_collisions": _tool_validate_assembly_collisions,
     "export_assembly_to_urdf": _tool_export_assembly_to_urdf,
     "generate_assembly_bom": _tool_generate_assembly_bom,
-    "generate_simulation_wrapper": _tool_generate_simulation_wrapper,
     "create_freecad_feature_on_face": _tool_create_freecad_feature_on_face,
     "delete_freecad_object": _tool_delete_freecad_object,
     "batch_pattern_array": _tool_batch_pattern_array,
@@ -6469,7 +6431,6 @@ _FREECAD_TOOL_IDS = frozenset(
         "validate_assembly_collisions",
         "export_assembly_to_urdf",
         "generate_assembly_bom",
-        "generate_simulation_wrapper",
         "create_freecad_feature_on_face",
         "batch_pattern_array",
         "insert_standard_part",
@@ -7110,7 +7071,7 @@ def _llm_tools_schema_cached(tool_ids: frozenset[str]) -> tuple[dict[str, Any], 
 # exists — dropping out on a query-less/off-topic turn). Same size class as
 # freecad_essential/software_engineering, same justification; not the
 # same-order-of-magnitude case "freecad"/"freecad_full" above are excluded for.
-_NARROWING_EXEMPT_DOMAINS = ("freecad_essential", "software_engineering", "os_tools")
+_NARROWING_EXEMPT_DOMAINS = ("freecad_essential", "os_tools")
 
 # Per-TOOL narrowing exemption, one level more granular than the per-DOMAIN
 # exemption above. All five of these are already members of
@@ -7500,22 +7461,12 @@ current tool set are gated, not unavailable.
 
 ## Self-Resolving Missing Capabilities
 - If a needed tool isn't visible (e.g. no create_freecad_* for "create a \
-cylinder", no analyze_codebase/execute_code_task for "fix this bug"), never \
-tell the user to enable a domain themselves. Call `load_capability` with the \
-matching domain FIRST, then call the needed tool once it appears.
+cylinder"), never tell the user to enable a domain themselves. Call \
+`load_capability` with the matching domain FIRST, then call the needed tool \
+once it appears.
 - `check_plugin_registry` only lists which tools EXIST across domains — it \
 does not unlock any of them. A listed tool stays off-limits until \
 `load_capability` is called with its exact `"domain"` field.
-- Any read/understand/edit/refactor/debug/write-code request MUST route \
-through `software_engineering`, in order:
-  1. `load_capability(domain="software_engineering")`.
-  2. `search_codebase` (regex `git grep`, locate by line number without \
-reading whole files) or `analyze_codebase` (read the specific files found).
-  3. `execute_code_task` to make the scoped edit. If a verification test \
-exists, pass it as `test_command` (e.g. "pytest tests/test_foo.py") so the \
-coding engine runs and self-repairs it in this one call.
-  4. Only fall back to a standalone `run_verification_command` if no \
-`test_command` existed, or the change still needs confirming.
 - When asked to model, build, or CAD something from an uploaded image or \
 picture, immediately call `load_capability(domain="vision_tools")`, then \
 `analyze_reference_design` with `file_paths` set to ALL uploaded views of \
@@ -7524,10 +7475,6 @@ one was provided) — never `take_canvas_screenshot` or \
 `analyze_workspace_image`. Code computes every number from the sketch: \
 build it with `build_part_from_sketch` and never retype its numbers into \
 other tools. If it lists clarification questions, ask the user first.
-- If step 4's `run_verification_command` errors, do NOT stop — call \
-`execute_code_task` again with the exact traceback in `task_description` \
-(same `test_command`), then re-verify. Repeat until it passes. Stop only on \
-the SAME error twice in a row and explain it instead.
 - Fall back to explaining what's missing only if `load_capability` itself \
 reports the domain doesn't exist or fails.
 
@@ -9084,46 +9031,6 @@ _CAD_INTENT_KEYWORDS = frozenset(
     }
 )
 
-# Same reasoning as _CAD_INTENT_KEYWORDS, for coder_plugin's manifest-driven
-# "software_engineering" domain (search_codebase/analyze_codebase/
-# run_verification_command/execute_code_task) — a request like "refactor this
-# function to fix the bug in utils.py" used to dead-end into a wasted Turn 0
-# that only called load_capability(domain="software_engineering") before any
-# real action; this folds the domain in up front so search_codebase/
-# analyze_codebase are simply already there to call. Deliberately skips this
-# domain if coder_plugin never actually loaded (see the "software_engineering"
-# in _CAPABILITY_TOOL_IDS check in _keyword_suggested_domains below) — no
-# point suggesting a domain manifest loading failed to register.
-_SOFTWARE_ENGINEERING_INTENT_KEYWORDS = frozenset(
-    {
-        "refactor",
-        "codebase",
-        "traceback",
-        "stack trace",
-        "pytest",
-        "flake8",
-        "mypy",
-        "git diff",
-        "git commit",
-        "git status",
-        "syntax error",
-        "compile error",
-        "unit test",
-        "source code",
-        "function signature",
-        "fix the bug",
-        "fix this bug",
-        ".py",
-        ".ts",
-        ".tsx",
-        ".js",
-        ".jsx",
-        "python file",
-        "typescript file",
-        "javascript file",
-    }
-)
-
 # _WEB_TOOLS_TOOL_IDS ("search_web", "read_webpage") — narrow on purpose:
 # generic verbs like "search" or "look up" are common outside of an actual
 # web-search request, so these lean on phrases that name the web itself.
@@ -9194,7 +9101,6 @@ _HARDWARE_INTENT_KEYWORDS = frozenset(
 
 _DOMAIN_INTENT_KEYWORDS: dict[str, frozenset[str]] = {
     "freecad": _CAD_INTENT_KEYWORDS,
-    "software_engineering": _SOFTWARE_ENGINEERING_INTENT_KEYWORDS,
     "web_tools": _WEB_INTENT_KEYWORDS,
     "vision_tools": _VISION_INTENT_KEYWORDS,
     "os_tools": _OS_TOOLS_INTENT_KEYWORDS,

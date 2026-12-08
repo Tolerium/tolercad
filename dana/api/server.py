@@ -136,7 +136,6 @@ from dana.plugins.freecad.py_export import write_macro_script  # noqa: E402
 from dana.plugins.memory.core_memory import read_core_memory  # noqa: E402
 from dana.security.dry_run import is_dry_run_enabled  # noqa: E402
 from dana.plugins.os.desktop_vision import _capture_primary_monitor_jpeg_b64  # noqa: E402
-from dana.services.voice_service import VoiceService, VoiceState  # noqa: E402
 
 _FRONTEND_DIST = _REPO_ROOT / "frontend" / "dist"
 
@@ -155,10 +154,6 @@ _DEV_ORIGINS = (
 # this registry maps opaque tokens to those paths so /api/mesh/{token} never
 # has to accept (and validate) a raw filesystem path from a client.
 _MESH_REGISTRY: dict[str, Path] = {}
-
-# Same pattern, for synthesized TTS WAV files (see _speak_reply) — opaque
-# token in, /api/audio/{token}.wav out, never a raw filesystem path.
-_AUDIO_REGISTRY: dict[str, Path] = {}
 
 # Capability routing (dana.core.react_dispatch's _tool_ids_for_plugins/
 # build_system_prompt) keys off the underlying capability/tool DOMAIN name
@@ -183,8 +178,6 @@ _PLUGIN_ID_TO_CAPABILITY: dict[str, str] = {
     # parts, engineering-standard lookup, camera control).
     "cad": "freecad_essential",
     "freecad": "freecad",
-    "coder": "software_engineering",
-    "software_engineering": "software_engineering",
 }
 
 
@@ -258,13 +251,8 @@ def _touch_capability_domains(session: dict[str, Any], domains: frozenset[str]) 
     for domain in domains:
         unlocked_at[domain] = turn
 
-# Every open /ws/chat connection's per-session context (currently just
-# `active_selection`), keyed by the websocket itself — lets the headless
-# VoiceService (running on its own thread, with no browser tab of its own)
-# feed a finalized transcript through the same dispatch path each connected
-# client's typed chat messages go through.
+# Every open /ws/chat connection's per-session context, keyed by the websocket itself.
 _active_sessions: dict[WebSocket, dict[str, Any]] = {}
-_voice_service: VoiceService | None = None
 _event_loop: asyncio.AbstractEventLoop | None = None
 # Started in _lifespan only when DANA_PRINTER_IP names a LAN printer.
 _printer_watchdog: printer_watchdog.PrinterWatchdog | None = None
@@ -386,46 +374,11 @@ class _BroadcastStream:
             pass
 
 
-def _on_voice_state(state: VoiceState, transcript: str) -> None:
-    """Runs on VoiceService's worker thread — hop back onto the event loop.
-
-    VoiceService hands off a finalized transcript on the "processing"
-    transition (state stays "processing" but now carries the transcript —
-    see VoiceService's class docstring), not "speaking": "speaking" is
-    reserved for dana.api.server's own TTS-playback state (_speak_reply),
-    driven by the assistant's reply, not the user's STT input. Conflating
-    the two used to mean the orb flashed "speaking" for the user's own
-    transcript instead of the assistant's actual voice reply.
-    """
-    loop = _event_loop
-    if loop is None:
-        return
-
-    async def _emit() -> None:
-        await _broadcast({"type": "voice_state", "state": state, "transcript": transcript})
-        if state == "processing" and transcript:
-            for ws, session in list(_active_sessions.items()):
-                await _start_user_turn(ws, session, transcript)
-
-    asyncio.run_coroutine_threadsafe(_emit(), loop)
-
-
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    global _voice_service, _event_loop, _printer_watchdog
-    # Conversation Logger: dana.logging.log_conversation()/reset_conversation_log()
-    # predate this headless FastAPI backend (they're from the retired
-    # CustomTkinter run.py UI) and were never wired into it during the
-    # migration — logs/dana_conversation.log wrote its session header once,
-    # here, but then recorded zero turns forever after, since nothing ever
-    # called log_conversation() again. This starts a fresh conversation log
-    # for THIS process (truncated per its own docstring), and
-    # _process_user_text/_finish_turn/_run_react_loop below now actually
-    # append to it.
+    global _event_loop, _printer_watchdog
     conversation_logger.enable_runtime_file_logging()
     _event_loop = asyncio.get_running_loop()
-    _voice_service = VoiceService(on_state=_on_voice_state)
-    _voice_service.start()
     original_stdout, original_stderr = sys.stdout, sys.stderr
     sys.stdout = _BroadcastStream(original_stdout, "stdout")  # type: ignore[assignment]
     sys.stderr = _BroadcastStream(original_stderr, "stderr")  # type: ignore[assignment]
@@ -443,8 +396,6 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
             _printer_watchdog.stop()
             _printer_watchdog = None
         sys.stdout, sys.stderr = original_stdout, original_stderr
-        if _voice_service is not None:
-            _voice_service.stop()
         # Idle Flush (graceful exit) — see _flush_local_ollama_model's own
         # docstring for why this, and the last-session-disconnect case in
         # ws_chat below, are the two points this is actually safe to fire
@@ -645,12 +596,6 @@ def _register_mesh(path: str) -> str:
     return token
 
 
-def _register_audio(path: str) -> str:
-    token = uuid.uuid4().hex
-    _AUDIO_REGISTRY[token] = Path(path)
-    return token
-
-
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     # "provider" reuses the exact same source of truth _call_llm_once
@@ -748,16 +693,6 @@ def get_urdf(token: str) -> FileResponse:
 
         raise HTTPException(status_code=404, detail="urdf not found")
     return FileResponse(path, media_type="application/xml", filename=f"{token}.urdf")
-
-
-@app.get("/api/audio/{token}.wav")
-def get_audio(token: str) -> FileResponse:
-    path = _AUDIO_REGISTRY.get(token)
-    if path is None or not path.is_file():
-        from fastapi import HTTPException
-
-        raise HTTPException(status_code=404, detail="audio not found")
-    return FileResponse(path, media_type="audio/wav", filename=f"{token}.wav")
 
 
 # Tools whose successful result is a solid FreeCAD/mock CAD document that
@@ -1704,39 +1639,6 @@ async def _broadcast_memory_update(websocket: WebSocket, memory: dict[str, str] 
     if memory is None:
         return
     await websocket.send_json({"type": "memory_update", "core_memory": memory})
-
-
-async def _speak_reply(websocket: WebSocket, text: str) -> None:
-    """Synthesizes ``text`` through the existing Piper/pyttsx3 pipeline
-    (dana.audio.multi_voice_tts, unchanged — same module the legacy
-    desktop-assistant loop already used) and hands the resulting WAV to
-    this one connected client as a fetchable URL, exactly like a CAD tool's
-    mesh_url. Drives the AssistiveOrb into "speaking" for every connected
-    window (all windows should show the same assistant is-talking state);
-    the actual audio itself only goes to the client whose turn this is —
-    every open window hearing the same reply simultaneously would be a
-    cacophony, not "in sync".
-
-    Synthesis is a blocking call (loads/uses the ONNX model) so it's pushed
-    to a worker thread — this coroutine must not block the event loop the
-    way every other websocket session on this server shares.
-
-    The import is deliberately deferred (not a top-level import) and
-    wrapped in the same broad except as the rest of this function: speech
-    is optional, so a missing or broken TTS dependency (Piper, pyttsx3)
-    must cost this one reply its audio, never the server its boot, the
-    same way VoiceService guards its own lazy STT imports (see
-    start_whisper_background_load).
-    """
-    try:
-        from dana.audio.multi_voice_tts import synthesize_speech
-
-        path = await asyncio.to_thread(synthesize_speech, text, voice_id="dana")
-    except Exception:  # noqa: BLE001 — TTS is best-effort; never fail the turn over a synth error
-        return
-    token = _register_audio(str(path))
-    await _broadcast({"type": "voice_state", "state": "speaking", "transcript": text})
-    await websocket.send_json({"type": "assistant_audio", "audio_url": f"/api/audio/{token}.wav"})
 
 
 # Safety counter for _run_react_loop — forcefully stops the loop after this
@@ -3068,7 +2970,6 @@ async def _run_react_loop(
             messages.append({"role": "assistant", "content": _MALFORMED_TOOL_CALL_EXHAUSTED})
             await _close_unfinished_plan(websocket, session, _MALFORMED_TOOL_CALL_EXHAUSTED)
             await _finish_turn(websocket, session, messages, _MALFORMED_TOOL_CALL_EXHAUSTED)
-            await _speak_reply(websocket, _MALFORMED_TOOL_CALL_EXHAUSTED)
             return
 
         if (
@@ -3202,7 +3103,6 @@ async def _run_react_loop(
         messages.append({"role": "assistant", "content": content})
         await _close_unfinished_plan(websocket, session, content)
         await _finish_turn(websocket, session, messages, content)
-        await _speak_reply(websocket, content)
         return
 
     # turn.kind == "tool_call"
@@ -3865,29 +3765,6 @@ async def ws_chat(websocket: WebSocket, session_id: str | None = None) -> None:
                     session["api_keys"] = {
                         k: v for k, v in keys.items() if isinstance(k, str) and isinstance(v, str) and v
                     }
-                continue
-
-            if msg_type == "voice_control":
-                # AssistiveOrb click/hotkey — see VoiceService's push-to-talk
-                # docstring. "listen" no-ops if a cycle is already in
-                # flight; "cancel" no-ops unless currently listening.
-                if _voice_service is not None:
-                    action = data.get("action")
-                    if action == "listen":
-                        _voice_service.request_listen()
-                    elif action == "cancel":
-                        _voice_service.cancel()
-                continue
-
-            if msg_type == "audio_playback_complete":
-                # The client's <audio> element finished playing the last
-                # assistant_audio clip (see _speak_reply) — close out the
-                # "speaking" state and re-arm VoiceService for the next
-                # request_listen(). Harmless to call even for a turn that
-                # was never voice-triggered in the first place.
-                if _voice_service is not None:
-                    _voice_service.finish_turn()
-                await _broadcast({"type": "voice_state", "state": "idle", "transcript": ""})
                 continue
 
             if msg_type == "abort_turn":

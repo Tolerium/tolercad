@@ -1344,57 +1344,6 @@ def test_abort_turn_with_nothing_pending_does_not_affect_the_next_turn(
         assert assistant["content"] == "Hello!"
 
 
-def test_execute_code_task_requires_hitl_approval_with_files_then_dispatches(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """execute_code_task (dana/plugins/coder_plugin/manifest.json, domain
-    "software_engineering") is registered generically via
-    react_dispatch.refresh_plugin_tools() rather than a hardcoded handler,
-    but must still be HITL-gated exactly like a native mutating tool
-    (create_freecad_box) and must still surface `files`/`task_description`
-    in the approval payload's `parameters` for the frontend's
-    CodeTaskApprovalDetails card. The real handler shells out to `aider`, so
-    it's swapped for a fake in TOOL_HANDLERS rather than actually invoked.
-    """
-    import dana.core.react_dispatch as react_dispatch
-
-    task_args = {
-        "task_description": "Fix the off-by-one in the paginator",
-        "files": ["dana/api/sessions.py"],
-    }
-    _mock_llm(monkeypatch, [ToolCall(tool_id="execute_code_task", arguments=task_args)])
-
-    def _fake_execute_code_task(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
-        assert args == task_args
-        return {"ok": True, "stdout": "Commit abcdef1: fix pagination", "stderr": "", "returncode": 0}
-
-    monkeypatch.setitem(react_dispatch.TOOL_HANDLERS, "execute_code_task", _fake_execute_code_task)
-
-    with client.websocket_connect("/ws/chat") as ws:
-        ws.receive_json()  # ready
-        ws.send_json({"type": "update_context", "active_plugins": ["coder"]})
-        ws.send_json({"text": "fix the paginator bug"})
-
-        approval = _drain_until(ws, "hitl_approval_required")
-        request_id = approval["payload"]["request_id"]
-        assert approval["payload"]["action_name"] == "execute_code_task"
-        assert approval["payload"]["parameters"]["files"] == ["dana/api/sessions.py"]
-        assert approval["payload"]["parameters"]["task_description"] == task_args["task_description"]
-
-        ws.send_json({"type": "hitl_response", "payload": {"request_id": request_id, "approved": True}})
-
-        dispatch_start = _drain_until(ws, "tool_dispatch_start")
-        assert dispatch_start["tool_name"] == "execute_code_task"
-        assert dispatch_start["arguments"] == task_args
-
-        dispatch_end = _drain_until(ws, "tool_dispatch_end")
-        assert dispatch_end["status"] == "success"
-        assert "abcdef1" in dispatch_end["output"]["stdout"]
-
-        assistant = _drain_until(ws, "assistant_message")
-        assert assistant["content"] == "Done."
-
-
 def test_verification_gate_rejects_unacknowledged_failure_then_accepts_admission(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

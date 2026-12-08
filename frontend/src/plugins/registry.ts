@@ -22,15 +22,6 @@ export const PLUGINS: PluginDefinition[] = [
     Component: lazy(() => import("./WorkspacePlugin")),
     window: { width: 900, height: 640 },
   },
-  {
-    id: "coder",
-    name: "Coder",
-    description: "Software Engineering — codebase recon and Aider-driven code tasks, with commit/diff output.",
-    glyph: "⌨",
-    accentColor: "#f97316",
-    Component: lazy(() => import("./CoderPlugin")),
-    window: { width: 900, height: 700 },
-  },
 ];
 
 export function getPlugin(id: string): PluginDefinition | undefined {

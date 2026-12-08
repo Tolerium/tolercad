@@ -16,9 +16,7 @@ import { SecretsMenu } from "./secrets/SecretsMenu";
 import { apiFetch, IS_GRADIO_MODE } from "./lib/apiBase";
 import { useChat } from "./lib/useChat";
 import type { ChatMessage } from "./lib/useChatSocket";
-import { useOrbActivation } from "./lib/useOrbActivation";
 import {
-  useForwardedOrbActivate,
   deliverablesLog,
   useForwardedPluginActions,
   useForwardedPluginSelect,
@@ -115,7 +113,6 @@ function AppShell() {
     log,
     meshUrl,
     cameraTarget,
-    voiceState,
     costState,
     planState,
     memoryState,
@@ -130,8 +127,6 @@ function AppShell() {
     abortTurn,
     sendSelection,
     respondHitl,
-    requestListen,
-    cancelListen,
     setAutoApprove,
     exportPythonScript,
     parameters,
@@ -221,7 +216,6 @@ function AppShell() {
             canRebuild: Boolean(rebuild),
           }
         : null,
-      voice: { state: voiceState.state, transcript: voiceState.transcript },
     }),
     [
       entries,
@@ -229,7 +223,6 @@ function AppShell() {
       meshUrl,
       cameraTarget,
       sessionId,
-      voiceState,
       planState,
       topologyGraph,
       parameters,
@@ -242,26 +235,6 @@ function AppShell() {
   useSyncBroadcaster(syncPayload);
   useForwardedPluginSelect(sendSelection);
   useForwardedPluginActions(exportPythonScript, rebuild);
-
-  // One activation policy shared by the dedicated always-on-top orb
-  // window's clicks (relayed over Tauri IPC — see useForwardedOrbActivate)
-  // and the in-app hotkey: idle -> start listening, listening -> cancel.
-  // The main window itself renders no orb of its own — see OrbOverlay.tsx
-  // for the single place the orb actually appears, so the two windows
-  // never show it twice at once.
-  const activateOrb = useOrbActivation(voiceState.state, requestListen, cancelListen);
-  useForwardedOrbActivate(activateOrb);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "l") {
-        e.preventDefault();
-        activateOrb();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activateOrb]);
 
   return (
     <div className={`app ${activePlugin ? "app--with-plugin" : ""} ${isPluginFullScreen ? "app--plugin-fullscreen" : ""}`}>

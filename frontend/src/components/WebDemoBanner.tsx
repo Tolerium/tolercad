@@ -40,7 +40,7 @@ export function WebDemoBanner() {
     <div className="web-demo-banner" role="status">
       <span className="web-demo-banner__text">
         <strong>TolerCAD Web Demo</strong> — you're viewing the sandboxed headless demo. Native desktop
-        features like local FreeCAD rendering and Aider self-healing are simulated or unavailable here.{" "}
+        features like local FreeCAD B-rep rendering are simulated here.{" "}
         <a
           href="https://github.com/tolerium/tolercad"
           target="_blank"

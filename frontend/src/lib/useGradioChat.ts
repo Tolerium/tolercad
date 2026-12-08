@@ -220,7 +220,6 @@ export function useGradioChat(
     topologyGraph: EMPTY_TOPOLOGY_GRAPH,
     meshUrl,
     cameraTarget: null,
-    voiceState: { state: "idle" as const, transcript: "" },
     liveActivity: [],
     turnActive,
     // Gradio mode has no dag_node_start/dag_node_complete streaming (see
@@ -240,8 +239,6 @@ export function useGradioChat(
     abortTurn,
     sendSelection: noop,
     respondHitl: noop,
-    requestListen: noop,
-    cancelListen: noop,
     setAutoApprove: noop,
     exportPythonScript: exportPythonScript as (() => void) | undefined,
     parameters,

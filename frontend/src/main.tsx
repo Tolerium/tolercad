@@ -9,7 +9,6 @@ import "./lib/consoleCapture";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import { OrbOverlay } from "./components/OrbOverlay";
 import { PluginWindowApp } from "./windows/PluginWindowApp";
 import type { PluginId } from "./plugins/types";
 
@@ -23,7 +22,6 @@ const hash = window.location.hash;
 const pluginMatch = hash.match(/^#\/plugin\/(.+)$/);
 
 function resolveRoot(): React.ReactElement {
-  if (hash === "#/orb") return <OrbOverlay />;
   if (pluginMatch) return <PluginWindowApp pluginId={pluginMatch[1] as PluginId} />;
   return <App />;
 }

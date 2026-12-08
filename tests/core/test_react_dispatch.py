@@ -1881,54 +1881,6 @@ def test_tool_ids_for_plugins_is_cached_per_combination() -> None:
 
 
 # --------------------------------------------------------------------------
-# software_engineering domain (dana/plugins/coder_plugin) — the agent must
-# be able to explicitly request this domain by name via load_capability,
-# same as any other plugin-contributed capability, and its OpenAI-facing
-# schema must list it too (regression: the "domain" parameter's tools.json
-# enum previously omitted "software_engineering" entirely, so a model that
-# tried to call load_capability(domain="software_engineering") verbatim had
-# no valid enum value for it and fell back to an unrelated domain instead).
-# --------------------------------------------------------------------------
-
-
-def test_load_capability_unlocks_software_engineering_tools() -> None:
-    result = rd._tool_load_capability({"domain": "software_engineering"}, None, None)
-    assert result["ok"] is True
-    assert result["domain"] == "software_engineering"
-    assert set(result["unlocked_tools"]) == {
-        "search_codebase", "analyze_codebase", "run_verification_command", "execute_code_task",
-    }
-
-
-def test_software_engineering_domain_tool_ids_include_coder_plugin_tools() -> None:
-    tool_ids = rd._tool_ids_for_plugins(frozenset({"software_engineering"}))
-    assert "search_codebase" in tool_ids
-    assert "analyze_codebase" in tool_ids
-    assert "run_verification_command" in tool_ids
-    assert "execute_code_task" in tool_ids
-
-
-def test_load_capability_schema_enum_lists_software_engineering() -> None:
-    """The LLM-facing schema (dana/tools/tools.json, not just the internal
-    _CAPABILITY_TOOL_IDS routing table) must expose "software_engineering"
-    as a valid enum value — an enum a strict tool-calling provider (e.g.
-    Groq) validates against, so omitting it here silently makes the domain
-    uncallable by name even though the routing table already knows it."""
-    from dana.tools.schema import load_tool_registry, to_openai_function_schema
-
-    spec = load_tool_registry()["load_capability"]
-    schema = to_openai_function_schema(spec)
-    domain_enum = schema["function"]["parameters"]["properties"]["domain"]["enum"]
-    assert "software_engineering" in domain_enum
-    assert "freecad" in domain_enum
-
-
-def test_core_system_prompt_routes_coding_requests_to_software_engineering() -> None:
-    prompt = rd.build_system_prompt(None, active_plugins=frozenset())
-    assert 'load_capability(domain="software_engineering")' in prompt
-
-
-# --------------------------------------------------------------------------
 # Dynamic Domain Locking — unload_capability(tool_id=...)/
 # load_capability(tool_id=...) hide/unhide one SPECIFIC tool_id, independent
 # of any domain boundary (create_freecad_cylinder and batch_pattern_array
@@ -2078,14 +2030,12 @@ def test_sticky_tool_ids_ignores_unlocked_tools_from_a_different_tool_call() -> 
 
 
 def test_llm_tools_schema_keeps_newly_unlocked_tools_sticky_across_narrowing() -> None:
-    """End-to-end: once software_engineering is active and load_capability
-    has reported unlocking execute_code_task/analyze_codebase, those two
-    tool ids must survive into the tools= schema on the VERY NEXT turn even
-    when that turn's query text has nothing to do with code — this is
-    exactly Turn N+1 immediately after Turn N's load_capability call, where
-    the bug reproduced live (the model saw no tools and exited "final")."""
+    """End-to-end: once hardware is active and load_capability has reported
+    unlocking slice_stl_to_gcode/dispatch_to_printer, those two tool ids must
+    survive into the tools= schema on the VERY NEXT turn even when that turn's
+    query text has nothing to do with printing."""
     messages = [
-        {"role": "user", "content": "refactor foo.py to use snake_case"},
+        {"role": "user", "content": "slice this part for my printer"},
         {
             "role": "assistant",
             "content": "",
@@ -2093,7 +2043,7 @@ def test_llm_tools_schema_keeps_newly_unlocked_tools_sticky_across_narrowing() -
                 {
                     "id": "call_1",
                     "type": "function",
-                    "function": {"name": "load_capability", "arguments": '{"domain": "software_engineering"}'},
+                    "function": {"name": "load_capability", "arguments": '{"domain": "hardware"}'},
                 }
             ],
         },
@@ -2103,19 +2053,19 @@ def test_llm_tools_schema_keeps_newly_unlocked_tools_sticky_across_narrowing() -
             "content": json.dumps(
                 {
                     "ok": True,
-                    "domain": "software_engineering",
-                    "unlocked_tools": ["analyze_codebase", "execute_code_task"],
+                    "domain": "hardware",
+                    "unlocked_tools": ["slice_stl_to_gcode", "dispatch_to_printer"],
                 }
             ),
         },
     ]
     sticky_ids = rd._sticky_tool_ids_from_messages(messages)
     schema = rd._llm_tools_schema(
-        frozenset({"software_engineering"}), query="completely unrelated filler text", sticky_ids=sticky_ids
+        frozenset({"hardware"}), query="completely unrelated filler text", sticky_ids=sticky_ids
     )
     names = {t["function"]["name"] for t in schema}
-    assert "analyze_codebase" in names
-    assert "execute_code_task" in names
+    assert "slice_stl_to_gcode" in names
+    assert "dispatch_to_printer" in names
 
 
 def test_load_capability_freecad_full_unlock_stays_under_budget(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2285,11 +2235,11 @@ def test_keyword_suggested_tool_ids_narrows_large_domains_but_not_small_ones() -
     assert freecad_suggested < rd._CAPABILITY_TOOL_IDS["freecad"]  # proper subset, not the whole domain
     assert len(freecad_suggested) <= 8
 
-    coder_prompt = "refactor foo.py to fix the bug in the function signature"
-    coder_suggested = rd._keyword_suggested_tool_ids(coder_prompt)
-    # software_engineering has 4 tools, at/under _MIN_TOOLS_TO_NARROW (8) —
+    web_prompt = "search the web for ISO 4762 M4 cap screw dimensions"
+    web_suggested = rd._keyword_suggested_tool_ids(web_prompt)
+    # web_tools has 2 tools, at/under _MIN_TOOLS_TO_NARROW (8) —
     # narrowing is a no-op for it, so the whole small domain still survives.
-    assert coder_suggested == rd._CAPABILITY_TOOL_IDS["software_engineering"]
+    assert web_suggested == rd._CAPABILITY_TOOL_IDS["web_tools"]
 
 
 def test_build_system_prompt_with_no_plugins_active_omits_engineering_rules() -> None:
@@ -2366,16 +2316,6 @@ def test_next_react_turn_core_tool_allowed_with_no_plugins_active(monkeypatch: p
 # --------------------------------------------------------------------------
 
 
-def test_keyword_suggested_domains_detects_software_engineering_intent() -> None:
-    assert rd._keyword_suggested_domains("please refactor this function in utils.py") == frozenset(
-        {"software_engineering"}
-    )
-    assert rd._keyword_suggested_domains("can you run pytest on this?") == frozenset({"software_engineering"})
-    assert rd._keyword_suggested_domains("there's a traceback I need help with") == frozenset(
-        {"software_engineering"}
-    )
-
-
 def test_keyword_suggested_domains_detects_cad_intent() -> None:
     assert rd._keyword_suggested_domains("create a cylinder with radius 10") == frozenset({"freecad"})
 
@@ -2391,61 +2331,13 @@ def test_keyword_suggested_domains_detects_vision_intent() -> None:
 
 
 def test_keyword_suggested_domains_can_suggest_multiple_domains_at_once() -> None:
-    result = rd._keyword_suggested_domains("take a screenshot of my code and fix the bug in it")
-    assert result == frozenset({"vision_tools", "software_engineering"})
+    result = rd._keyword_suggested_domains("take a screenshot and search the web for that error")
+    assert result == frozenset({"vision_tools", "web_tools"})
 
 
 def test_keyword_suggested_domains_empty_for_ordinary_chat() -> None:
     assert rd._keyword_suggested_domains("how's the weather today?") == frozenset()
     assert rd._keyword_suggested_domains("") == frozenset()
-
-
-def test_next_react_turn_offers_coder_tools_on_turn_zero_without_load_capability(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The exact Turn-0 overhead this pre-warming eliminates: a code-related
-    prompt must already offer search_codebase/analyze_codebase in THIS
-    turn's schema — active_plugins starts EMPTY (nothing manually activated,
-    no prior load_capability call in this messages history) — so the model
-    can call search_codebase directly instead of spending Turn 0 on
-    load_capability(domain="software_engineering") first."""
-    fake = _mock_llm(monkeypatch, tool_calls=[ToolCall(tool_id="search_codebase", arguments={"regex_pattern": "def foo"})])
-    messages = [
-        {"role": "system", "content": "sys"},
-        {"role": "user", "content": "refactor the foo function to fix the bug"},
-    ]
-
-    turn = asyncio.run(
-        rd.next_react_turn(
-            messages, raw_text="refactor the foo function to fix the bug", active_plugins=frozenset()
-        )
-    )
-
-    assert turn.kind == "tool_call"
-    assert turn.call.tool_id == "search_codebase"
-    offered = {t["function"]["name"] for t in fake.calls[0]["tools"]}
-    assert "search_codebase" in offered
-    assert "analyze_codebase" in offered
-    # load_capability must still be present too — a backwards-compatible
-    # fallback for whatever the keyword heuristic doesn't catch, never
-    # replaced by pre-warming.
-    assert "load_capability" in offered
-
-
-def test_next_react_turn_does_not_prewarm_software_engineering_for_unrelated_chat(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = _mock_llm(monkeypatch, content="Partly cloudy, 72 degrees.")
-    messages = [{"role": "system", "content": "sys"}, {"role": "user", "content": "how's the weather today?"}]
-
-    turn = asyncio.run(
-        rd.next_react_turn(messages, raw_text="how's the weather today?", active_plugins=frozenset())
-    )
-
-    assert turn.kind == "final"
-    offered = {t["function"]["name"] for t in fake.calls[0]["tools"]}
-    assert "search_codebase" not in offered
-    assert "analyze_codebase" not in offered
 
 
 # --------------------------------------------------------------------------

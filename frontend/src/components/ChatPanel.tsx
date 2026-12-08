@@ -83,8 +83,6 @@ const TOOL_ACTIVITY_LABELS: Record<string, { icon: string; label: string }> = {
   check_plugin_registry: { icon: "🧩", label: "Checking plugin registry" },
   query_engineering_standard: { icon: "📐", label: "Looking up a standard" },
   manipulate_camera: { icon: "🎥", label: "Moving the camera" },
-  analyze_codebase: { icon: "🔎", label: "Reading the codebase" },
-  execute_code_task: { icon: "🛠️", label: "Running a code task" },
 };
 const DEFAULT_ACTIVITY_ICON = "⚙️";
 
@@ -125,54 +123,6 @@ function AgentActivityFeed({ activity, live = false }: { activity: AgentActivity
       </summary>
       <div className="chat-panel__activity">{rows}</div>
     </details>
-  );
-}
-
-// execute_code_task's own params shape (dana/plugins/coder_plugin/manifest.json)
-// is always {task_description, files} — surfaced explicitly here (which
-// files Aider is about to touch, and why) rather than as opaque JSON, since
-// this is the one HITL prompt in the app where "what exactly gets mutated"
-// isn't obvious from the action name alone.
-function CodeTaskApprovalDetails({ parameters, diff }: { parameters: Record<string, unknown>; diff?: string }) {
-  const [showDiff, setShowDiff] = useState(true); // Default to showing diff for safety
-  const files = Array.isArray(parameters.files) ? parameters.files.filter((f): f is string => typeof f === "string") : [];
-  const taskDescription = typeof parameters.task_description === "string" ? parameters.task_description : "";
-  const hasDiff = diff && diff.trim().length > 0;
-  
-  return (
-    <div className="hitl-card__code-task">
-      <div className="hitl-card__code-task-badge">⚠️ Aider will edit files and create a git commit</div>
-      {taskDescription && <div className="hitl-card__code-task-desc">{taskDescription}</div>}
-      {files.length > 0 && (
-        <>
-          <div className="hitl-card__code-task-label">Files to be modified</div>
-          <ul className="hitl-card__code-task-files">
-            {files.map((f) => (
-              <li key={f}>{f}</li>
-            ))}
-          </ul>
-        </>
-      )}
-      {hasDiff && (
-        <div className="hitl-card__diff-section">
-          <div className="hitl-card__diff-header">
-            <span className="hitl-card__diff-label">📋 Current File State (Before Changes)</span>
-            <button
-              type="button"
-              className="hitl-card__diff-toggle"
-              onClick={() => setShowDiff(!showDiff)}
-            >
-              {showDiff ? "Hide Preview" : "Show Preview"}
-            </button>
-          </div>
-          {showDiff && (
-            <pre className="hitl-card__diff">
-              <code>{diff}</code>
-            </pre>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -233,11 +183,7 @@ function HitlCard({
         </>
       ) : (
         <>
-          {hitl.actionName === "execute_code_task" ? (
-            <CodeTaskApprovalDetails parameters={hitl.parameters} diff={hitl.diff} />
-          ) : (
-            <pre className="hitl-card__params">{JSON.stringify(hitl.parameters, null, 2)}</pre>
-          )}
+          <pre className="hitl-card__params">{JSON.stringify(hitl.parameters, null, 2)}</pre>
           <div className="hitl-card__actions">
             <button type="button" className="hitl-card__proceed" onClick={() => onRespond(hitl.requestId, true)}>
               Proceed
