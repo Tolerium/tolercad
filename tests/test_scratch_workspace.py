@@ -18,10 +18,6 @@ import scratch_workspace  # noqa: E402
 _CAD_SCRIPTS = (
     "run_e2e_cad.py",
     "run_kobayashi_maru.py",
-    "showcase_freecad_demo.py",
-    "test_api_server_smoke.py",
-    "test_cad_vision_live.py",
-    "test_uv_tensor.py",
 )
 
 

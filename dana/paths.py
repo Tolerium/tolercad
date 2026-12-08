@@ -31,14 +31,6 @@ DANA_WORKSPACE: Path = PROJECT_ROOT
 
 LOGS_DIR: Path = DANA_WORKSPACE / "logs"
 
-
-# Filesystem jail (Watchdog cwd, task queue, sandbox_read root).
-EXECUTION_JAIL_DIR: Path = DANA_WORKSPACE / "execution_jail"
-
-
-# Flat-file command drop read by scripts/ingest.py.
-TEXT_INJECTION_PATH: Path = EXECUTION_JAIL_DIR / "input.txt"
-
 # Custom (ephemeral) forged tools — primary Tool Forge write target.
 CUSTOM_TOOLS_DIR: Path = DANA_WORKSPACE / "custom_tools"
 
@@ -78,8 +70,6 @@ MODELS_REGISTRY_PATH: Path = PROJECT_ROOT / "dana" / "data" / "models_registry.j
 # hand-authored YAML (with its rich provenance comments) so a UI-driven save
 # never clobbers those; absence is a supported "use catalog defaults" state.
 MODEL_PREFERENCES_PATH: Path = PROJECT_ROOT / "dana" / "data" / "model_preferences.json"
-
-VAULT_PATH: Path = PROJECT_ROOT / "dana_memory.enc"
 
 ARCHITECTURE_MD: Path = PROJECT_ROOT / "ARCHITECTURE.md"
 

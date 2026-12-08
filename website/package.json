@@ -8,8 +8,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "test:smoke": "node ../frontend/node_modules/@playwright/test/cli.js test --config playwright.config.ts",
-    "optimize:images": "node scripts/optimize-images.mjs"
+    "test:smoke": "node ../frontend/node_modules/@playwright/test/cli.js test --config playwright.config.ts"
   },
   "dependencies": {
     "@astrojs/tailwind": "^5.1.4",

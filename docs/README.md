@@ -1,35 +1,21 @@
 # Documentation index
 
 Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md): the current, maintained
-description of Dānā — an agentic CAD and manufacturing engineer (FastAPI +
-WebSocket ReAct loop, FreeCAD via the Universal CAD IR, zero-token parametric
-rebuilds, per-session persistence, Tauri/React UI).
+description of TolerCAD (internal Python package `dana`) — an agentic CAD and
+manufacturing engineer (FastAPI + WebSocket ReAct loop, FreeCAD via the
+Universal CAD IR, zero-token parametric rebuilds, brand-agnostic FDM print
+readiness and `.3MF` plate packing, per-session persistence, Tauri/React UI).
 
-Much of what is in this folder predates the move to CAD and describes the
-earlier desktop voice-agent ("cybernetic control plane") design. Those files
-are kept for history; read them as such.
-
-## Current
+## Current documentation
 
 | File | About |
 |---|---|
-| [`headless_api.md`](headless_api.md) | Headless CLI, zero-LLM REST API, and Python CAD/manufacturing pipeline reference (with runnable [`../examples/`](../examples/)) |
+| [`../README.md`](../README.md) | Product overview, quickstart, verified benchmarks, and repository map |
 | [`../ARCHITECTURE.md`](../ARCHITECTURE.md) | System architecture and hard constraints (also returned to the agent by `read_system_architecture`) |
-| [`../SYSTEM_ARCHITECTURE_MAP.md`](../SYSTEM_ARCHITECTURE_MAP.md) | Detailed module map from the 2026-09 audit |
-| [`plugins.md`](plugins.md) | Writing a plugin (`manifest.json` + handlers) |
-| [`safety_and_hitl.md`](safety_and_hitl.md) | Dry-run, HITL approval and the panic switch |
-| [`LICENSE_AUDIT.md`](LICENSE_AUDIT.md) | Dependency licences (2026-07 snapshot) |
-
-## Historical (pre-CAD design)
-
-| File | Note |
-|---|---|
-| [`setup.md`](setup.md) | Pre-CAD setup guide (old repo URL, removed Tkinter GUI & `run.py`) |
-| [`user_guide/User Handbook.md`](user_guide/User%20Handbook.md) | Pre-CAD voice-assistant handbook |
-| [`architecture.md`](architecture.md) | The "local-first agentic voice OS" architecture |
-| [`WHITE_PAPER.md`](WHITE_PAPER.md) | "Cybernetic control plane" white paper; references removed packages |
-| [`SYSTEM_ARCHITECTURE_AUDIT.md`](SYSTEM_ARCHITECTURE_AUDIT.md) | Marked stale in place (2026-08-25) |
-| [`architecture/`](architecture/) | LangGraph-era maps and the Phase 7 decomposition plan |
-| [`telemetry_and_ui.md`](telemetry_and_ui.md) | The removed CustomTkinter UI |
-| [`LEGAL_AND_IP.md`](LEGAL_AND_IP.md) | Positioning written for the control-plane product |
-| [`patch_ledger.md`](patch_ledger.md), [`patch_ledger_archive.md`](patch_ledger_archive.md) | Tickets from the old self-healing ledger |
+| [`headless_api.md`](headless_api.md) | Headless CLI, zero-LLM REST API, and Python CAD/manufacturing pipeline reference (with runnable [`../examples/`](../examples/)) |
+| [`WHITE_PAPER.md`](WHITE_PAPER.md) | TolerCAD technical white paper: deterministic CAD IR, DFM/printability verification, and benchmark results |
+| [`AGENT_HANDOFF.md`](AGENT_HANDOFF.md) | Research & development engineering handoff, verification rules, and open levers |
+| [`launch/RELEASE_v1.1.0.md`](launch/RELEASE_v1.1.0.md) | TolerCAD v1.1.0 release notes (print readiness profiles and `.3MF` plate packing) |
+| [`launch/RELEASE_v1.0.0.md`](launch/RELEASE_v1.0.0.md) | TolerCAD v1.0.0 release notes |
+| [`launch/LAUNCH_POSTS.md`](launch/LAUNCH_POSTS.md) | v1.1 launch posts and release commands |
+| [`launch/V1_1_ISSUES.md`](launch/V1_1_ISSUES.md) | v1.1 issue drafts derived from RC4 findings |

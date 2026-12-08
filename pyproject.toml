@@ -1,5 +1,4 @@
-# Dānā: Agentic CAD & Manufacturing Engineer
-# See docs/LEGAL_AND_IP.md for branding, Class 009/042 scope, and license posture.
+# TolerCAD (internal Python package: dana): Deterministic CAD & Manufacturing Engineer
 
 [project]
 name = "dana"

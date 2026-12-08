@@ -33,4 +33,4 @@ Other approaches you tried or rejected (and why).
 
 ## Additional context
 
-Mockups, related issues, or references to `docs/architecture.md` / existing stages.
+Mockups, related issues, or references to `ARCHITECTURE.md`.

@@ -2321,7 +2321,7 @@
     {
       "id": "read_system_architecture",
       "read_only": true,
-      "description_en": "Reads Dana's own architecture documentation (docs/architecture.md) plus a summary of every registered tool's schema (id, description, parameters) — use this to understand your own capabilities, explain to the user what you can do, or look up a tool's exact parameter names before calling it. Summarize for the user rather than dumping the raw markdown verbatim. Read-only.",
+      "description_en": "Reads Dana's architecture documentation (ARCHITECTURE.md) and a summary of every registered tool's schema. Summarize for the user rather than dumping raw markdown. Read-only.",
       "parameters": []
     },
     {

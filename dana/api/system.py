@@ -8,8 +8,8 @@ process environment can hold plenty of variables that have nothing to do
 with Dana — other tools' tokens, cloud CLI credentials, whatever the user's
 shell profile exports globally — and a substring match is one typo away
 from picking one of those up too. Instead this is a fixed ALLOWLIST of the
-exact variable names Dana's own code reads (see ``dana.core.model_provider``
-and ``dana.cascade_router``) — a name not on this list is never reachable
+exact variable names Dana's own code reads (see ``dana.core.model_provider``)
+— a name not on this list is never reachable
 through this endpoint no matter what it's called or what it contains.
 
 Every sensitive entry is masked (first 3 chars + "***" + last 2, or "***"

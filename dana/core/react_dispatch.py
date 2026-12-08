@@ -6339,7 +6339,7 @@ _CORE_TOOL_IDS = frozenset(
         "take_canvas_screenshot",  # "core capabilities like visual inspection stay global" — even
         "system_state",  # though the canvas it screenshots is the CAD plugin's own viewport,
         "check_plugin_registry",  # keeping this global matches the task's explicit instruction.
-        "read_system_architecture",  # self-description (docs/architecture.md + tool schema
+        "read_system_architecture",  # self-description (ARCHITECTURE.md + tool schema
         # summary) — same "core capability with no plugin active at all" reasoning as
         # check_plugin_registry directly above; complements it rather than duplicating it.
         "load_capability",  # autonomous semantic routing — see below; always available so the
