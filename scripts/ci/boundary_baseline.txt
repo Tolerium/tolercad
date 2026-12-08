@@ -13,12 +13,8 @@ dana/core/react_dispatch.py dana.plugins.freecad.techdraw_export
 dana/core/react_dispatch.py dana.plugins.hardware.printer_tools
 dana/core/react_dispatch.py dana.plugins.hardware.slicer
 dana/core/react_dispatch.py dana.plugins.memory.core_memory
-dana/core/react_dispatch.py dana.plugins.os.background_services
-dana/core/react_dispatch.py dana.plugins.os.desktop_vision
 dana/core/react_dispatch.py dana.plugins.os.file_system
-dana/core/react_dispatch.py dana.plugins.os.process_manager
 dana/core/react_dispatch.py dana.plugins.planning.task_board
 dana/core/react_dispatch.py dana.plugins.plugin_manager
 dana/core/react_dispatch.py dana.plugins.vision.image_analysis
-dana/core/react_dispatch.py dana.plugins.web.research
 dana/core/skill_loader.py dana.plugins.os.file_system

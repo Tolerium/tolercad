@@ -1661,7 +1661,7 @@
     {
       "id": "load_capability",
       "read_only": true,
-      "description_en": "Unlocks a capability domain's tools (or one hidden tool_id) for this conversation. Dynamically unlocks a capability domain's tools for the rest of this conversation, when the user's request needs something outside your current tool set. NEVER tell the user to manually enable a plugin/domain themselves — call this FIRST instead, then call the newly-unlocked tool in a later turn; a domain's tools never appear until this has been called for it. Available domains: 'freecad' (the 7 essential CAD primitives — create a box/cylinder, one boolean op, one edge op, a parameter tweak, a bounding-box check, export — covers most basic modeling requests at low token cost), 'freecad_full' (all 24 FreeCAD tools, including patterns, assembly mates, 2D blueprints, standard-parts lookup, and camera control — only load this if 'freecad' genuinely isn't enough, since it costs far more tokens per turn), 'os_tools' (sandboxed filesystem operations and Python script execution), 'web_tools' (web search and webpage reading, for unfamiliar APIs, current facts, or documentation not in your local knowledge), 'vision_tools' (VLM analysis of an image file in the sandboxed workspace, e.g. verifying a chart you just generated, or of the live FreeCAD viewport via execute_vision_analysis), 'hardware' (slice a model into G-code with PrusaSlicer, and send G-code to a networked Klipper/Moonraker 3D printer to start the print), 'user_skills' (every permanent skill you've previously taught yourself via save_new_skill). Pass 'tool_id' INSTEAD of 'domain' to unhide one specific tool a prior unload_capability(tool_id=...) call hid.",
+      "description_en": "Unlocks a capability domain's tools (or one hidden tool_id) for this conversation. Dynamically unlocks a capability domain's tools for the rest of this conversation, when the user's request needs something outside your current tool set. NEVER tell the user to manually enable a plugin/domain themselves — call this FIRST instead, then call the newly-unlocked tool in a later turn; a domain's tools never appear until this has been called for it. Available domains: 'freecad' (the 7 essential CAD primitives — create a box/cylinder, one boolean op, one edge op, a parameter tweak, a bounding-box check, export — covers most basic modeling requests at low token cost), 'freecad_full' (all 24 FreeCAD tools, including patterns, assembly mates, 2D blueprints, standard-parts lookup, and camera control — only load this if 'freecad' genuinely isn't enough, since it costs far more tokens per turn), 'os_tools' (sandboxed workspace filesystem operations), 'vision_tools' (VLM analysis of an image file in the sandboxed workspace or of the live FreeCAD viewport via execute_vision_analysis), 'hardware' (slice a model into G-code with PrusaSlicer, and send G-code to a networked Klipper/Moonraker 3D printer to start the print), 'user_skills' (every permanent skill you've previously taught yourself via save_new_skill). Pass 'tool_id' INSTEAD of 'domain' to unhide one specific tool a prior unload_capability(tool_id=...) call hid.",
       "parameters": [
         {
           "name": "domain",
@@ -1671,7 +1671,6 @@
             "freecad",
             "freecad_full",
             "os_tools",
-            "web_tools",
             "vision_tools",
             "hardware",
             "user_skills"
@@ -1699,7 +1698,6 @@
             "freecad",
             "freecad_full",
             "os_tools",
-            "web_tools",
             "vision_tools",
             "hardware",
             "user_skills"
@@ -2046,85 +2044,6 @@
       ]
     },
     {
-      "id": "run_python_script",
-      "description_en": "Executes a Python script (.py file) that must already exist inside Dana's sandboxed agent workspace (write it there first with write_file), running it with the current Python interpreter under a strict ~10 second timeout. Requires the 'os_tools' capability domain to be loaded first via load_capability. Returns stdout/stderr; a non-zero exit code or a timeout comes back as an error carrying stderr (read the traceback and fix the script, then retry). This is a MUTATING, high-risk action — the user must explicitly approve it before it runs.",
-      "parameters": [
-        {
-          "name": "script_path",
-          "type": "string",
-          "required": true,
-          "description_en": "Path to the .py file to execute, relative to the sandbox root."
-        },
-        {
-          "name": "args",
-          "type": "array",
-          "items_type": "string",
-          "required": false,
-          "description_en": "Optional command-line arguments to pass to the script."
-        }
-      ]
-    },
-    {
-      "id": "execute_terminal_command",
-      "description_en": "Runs an arbitrary shell command (e.g. 'npm test', 'cargo check', 'git diff', 'pytest -q') with its working directory confined to Dana's sandboxed agent workspace, or a directory the user has explicitly mounted. Use this to run a project's own tests, linters, or build/verification steps AFTER editing files with write_file/edit_file, to confirm your change actually works, rather than assuming it does. Enforces a strict ~15 second timeout and truncates stdout/stderr to protect the context window — this is not for starting long-running processes like dev servers. Requires the 'os_tools' capability domain to be loaded first via load_capability. This is the HIGHEST-RISK MUTATING action available — the user must explicitly approve the exact command string before it runs.",
-      "parameters": [
-        {
-          "name": "command",
-          "type": "string",
-          "required": true,
-          "description_en": "The exact shell command to run, e.g. 'npm test' or 'git diff --stat'."
-        },
-        {
-          "name": "working_dir",
-          "type": "string",
-          "required": false,
-          "description_en": "Directory to run the command from — relative to the sandbox root (default '.'), or an absolute path under a currently-mounted directory."
-        }
-      ]
-    },
-    {
-      "id": "start_background_service",
-      "description_en": "Starts a long-running, NON-BLOCKING background process — use this instead of execute_terminal_command for a dev server, file watcher, or any command that is not expected to exit on its own (e.g. 'npm run dev', 'python -m uvicorn app:app --reload'). Returns immediately once the process has started; it does not wait for it to finish. stdout/stderr are redirected to a log file at data/logs/{alias}.log — use your existing read_file tool on that path any time afterward to check on it (e.g. to confirm the server is listening, or read a crash traceback). Requires the 'os_tools' capability domain to be loaded first via load_capability. This is a MUTATING action — the user must explicitly approve the exact command before it runs.",
-      "parameters": [
-        {
-          "name": "command",
-          "type": "string",
-          "required": true,
-          "description_en": "The exact shell command to run, e.g. 'npm run dev'."
-        },
-        {
-          "name": "alias",
-          "type": "string",
-          "required": true,
-          "description_en": "A short identifier for this service (letters, digits, '_', '-', '.' only), used to check its status, read its log, and stop it later — e.g. 'frontend-dev-server'."
-        },
-        {
-          "name": "working_dir",
-          "type": "string",
-          "required": false,
-          "description_en": "Directory to run the command from — relative to the sandbox root (default '.'), or an absolute path under a currently-mounted directory."
-        }
-      ]
-    },
-    {
-      "id": "stop_background_service",
-      "description_en": "Stops a background service previously started with start_background_service, killing its ENTIRE process tree (not just its own top-level process) so it cannot leave anything running or a port locked. Requires the 'os_tools' capability domain to be loaded first via load_capability. This is a MUTATING action — the user must explicitly approve stopping it, since it may still be in active use.",
-      "parameters": [
-        {
-          "name": "alias",
-          "type": "string",
-          "required": true,
-          "description_en": "The alias the service was started with (see start_background_service)."
-        }
-      ]
-    },
-    {
-      "id": "list_background_services",
-      "read_only": true,
-      "description_en": "Lists every background service alias started this session, with its process id and whether it is still actually running — check this before starting a new service (to avoid an alias collision) or before assuming a previously-started service is still up. Requires the 'os_tools' capability domain to be loaded first via load_capability. Read-only — dispatches immediately, no approval needed.",
-      "parameters": []
-    },
-    {
       "id": "slice_stl_to_gcode",
       "description_en": "Slice a 3D model (.stl/.3mf/.obj in the workspace) into printer G-code with the PrusaSlicer command line, using one of the user's exported PrusaSlicer configs. Writes <name>_sliced.gcode next to the model and returns its absolute gcode_path, ready for dispatch_to_printer. Typical chain: check_printability (gives stl_path) -> slice_stl_to_gcode -> dispatch_to_printer. Does not start a print.",
       "parameters": [
@@ -2185,41 +2104,9 @@
       ]
     },
     {
-      "id": "search_web",
-      "read_only": true,
-      "description_en": "Searches the public web (DuckDuckGo, no API key needed) for current facts, unfamiliar APIs/libraries, hardware specs, or documentation not in your local knowledge. Requires the 'web_tools' capability domain to be loaded first via load_capability. Returns a list of {title, href, body} hits. Read-only.",
-      "parameters": [
-        {
-          "name": "query",
-          "type": "string",
-          "required": true,
-          "description_en": "Search query, in plain language."
-        },
-        {
-          "name": "max_results",
-          "type": "integer",
-          "required": false,
-          "description_en": "Maximum number of results to return (default 5, capped at 20)."
-        }
-      ]
-    },
-    {
-      "id": "read_webpage",
-      "read_only": true,
-      "description_en": "Fetches a fully-qualified http(s) URL and extracts clean, readable text (scripts/styles/nav/footer stripped), truncated to the first ~10,000 characters. Requires the 'web_tools' capability domain to be loaded first via load_capability. Use this to read documentation or an article a search_web result pointed to. Read-only.",
-      "parameters": [
-        {
-          "name": "url",
-          "type": "string",
-          "required": true,
-          "description_en": "Fully qualified http:// or https:// URL to fetch."
-        }
-      ]
-    },
-    {
       "id": "analyze_workspace_image",
       "read_only": true,
-      "description_en": "Uses a vision-language model to look at an image file inside Dana's sandboxed agent workspace (e.g. a matplotlib chart or diagram written by run_python_script) and answer a question about it — use this to verify a plot rendered correctly, check axis labels, or describe an image-processing result. Requires the 'vision_tools' capability domain to be loaded first via load_capability. Only .png/.jpg/.jpeg images are supported. Read-only.",
+      "description_en": "Uses a vision-language model to look at an image file inside Dana's sandboxed agent workspace and answer a question about it. Requires the 'vision_tools' capability domain to be loaded first via load_capability. Only .png/.jpg/.jpeg images are supported. Read-only.",
       "parameters": [
         {
           "name": "file_path",
@@ -2268,21 +2155,9 @@
       "parameters": []
     },
     {
-      "id": "analyze_desktop_screen",
-      "description_en": "Captures the user's ACTUAL primary monitor (their real desktop — not a sandboxed image file) and uses a vision-language model to answer a question about what's currently on screen, e.g. reading an error message in an external IDE, describing an open schematic, or checking what application is in the foreground. Requires the 'os_tools' capability domain to be loaded first via load_capability. This is a HIGH-PRIVACY action — capturing the user's real screen may reveal unrelated open windows or sensitive content — so this is a MUTATING action: the user must explicitly approve each capture before it happens.",
-      "parameters": [
-        {
-          "name": "query",
-          "type": "string",
-          "required": true,
-          "description_en": "What to ask about the captured screen, e.g. 'What error is shown in this stack trace?' or 'Describe the diagram on screen.'"
-        }
-      ]
-    },
-    {
       "id": "query_geometry_properties",
       "read_only": true,
-      "description_en": "Reads a generated mesh's (.stl artifact) REAL geometric properties — bounding box, dimensions, and centroid — via pure-Python mesh analysis (no FreeCAD document needed). Spatial Awareness: use this BEFORE calling generate_urdf_assembly to mathematically calculate precise joint origin_xyz offsets and mating-surface positions between parts (e.g. read one part's bounding box x_max and the next part's centroid to place their connecting joint exactly where the two surfaces should meet), instead of guessing coordinates. Read-only — does not modify anything.",
+      "description_en": "Reads a generated mesh's (.stl artifact) geometric properties — bounding box, dimensions, and centroid — via pure-Python mesh analysis (no FreeCAD document needed). Use this to verify mating-surface positions and part bounds. Read-only — does not modify anything.",
       "parameters": [
         {
           "name": "mesh_path",
@@ -2293,26 +2168,14 @@
       ]
     },
     {
-      "id": "generate_3d_from_image",
-      "description_en": "Converts a single 2D image into a 3D mesh (.obj or .glb) by polling free Hugging Face Spaces (TripoSR, then CRM, then zero123plus as fallbacks) — no local GPU reconstruction model involved. Saves the resulting mesh under the workspace and returns its path plus which backend produced it. Sends the image to a third-party service over the network; may take a while (or fail outright) if all three backends are asleep/down, which is common for free community Spaces.",
-      "parameters": [
-        {
-          "name": "image_path",
-          "type": "string",
-          "required": true,
-          "description_en": "Path to the source 2D image (e.g. a screenshot or photo) to reconstruct into a 3D mesh."
-        }
-      ]
-    },
-    {
       "id": "import_and_solidify_mesh",
-      "description_en": "Imports a triangle mesh (.obj/.glb/.stl — e.g. generate_3d_from_image's own output) into the shared FreeCAD session as a real solid (Part::Feature), so it can be used with perform_freecad_boolean/perform_freecad_edge_operation/create_assembly_mate afterward — those all require an actual B-Rep solid, not a raw mesh, which is all an AI mesh-reconstruction model ever produces. Always use this before trying to combine or edge-operate on a generate_3d_from_image result.",
+      "description_en": "Imports a triangle mesh (.obj/.glb/.stl) into the shared FreeCAD session as a real solid (Part::Feature), so it can be used with perform_freecad_boolean/perform_freecad_edge_operation/create_assembly_mate afterward.",
       "parameters": [
         {
           "name": "mesh_path",
           "type": "string",
           "required": true,
-          "description_en": "Path to the mesh file to import (e.g. the mesh_path returned by generate_3d_from_image)."
+          "description_en": "Path to the .stl/.obj/.glb mesh file to import."
         },
         {
           "name": "object_name",

@@ -146,7 +146,6 @@ _CI_PREAPPROVED_TOOLS: frozenset[str] = frozenset(
     {
         "export_freecad_model",
         "create_assembly_mate",
-        "generate_3d_from_image",
         # Added for the wheel/axle mating stress test (Rule 16 in
         # _EXECUTOR_ENGINEERING_RULES): a real multi-part assembly scenario
         # legitimately reaches all four of these, same "not on the permanent

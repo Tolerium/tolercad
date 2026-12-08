@@ -135,7 +135,6 @@ from dana.plugins.hardware import watchdog as printer_watchdog  # noqa: E402
 from dana.plugins.freecad.py_export import write_macro_script  # noqa: E402
 from dana.plugins.memory.core_memory import read_core_memory  # noqa: E402
 from dana.security.dry_run import is_dry_run_enabled  # noqa: E402
-from dana.plugins.os.desktop_vision import _capture_primary_monitor_jpeg_b64  # noqa: E402
 
 _FRONTEND_DIST = _REPO_ROOT / "frontend" / "dist"
 
@@ -1732,12 +1731,9 @@ _ARGS_SUMMARY_MAX_CHARS = 80
 # order) for any tool_id not listed here, so this never has to be updated
 # in lockstep with every new tool added to react_dispatch.TOOL_HANDLERS.
 _ARGS_SUMMARY_KEY: dict[str, str] = {
-    "search_web": "query",
-    "read_webpage": "url",
     "read_file": "path",
     "write_file": "path",
     "list_directory": "path",
-    "run_python_script": "script_path",
     "update_core_memory": "section",
     "analyze_workspace_image": "query",
     "query_engineering_standard": "query",
@@ -2270,22 +2266,6 @@ async def _execute_and_continue(
         path = result.payload.get("path")
         if isinstance(path, str) and path:
             mesh_format = Path(path).suffix.lstrip(".").lower() or "glb"
-            artifacts_registry.register_artifact(
-                path, format=mesh_format, source="generated", session_id=session["session_id"]
-            )
-            token = _register_mesh(path)
-            mesh_url = f"/api/mesh/{token}.{mesh_format}"
-    elif result.ok and call.tool_id == "generate_3d_from_image":
-        # Deliberately NOT in _CAD_CREATE_TOOLS: its payload key is
-        # "mesh_path" (not "path"), and the file it names is already a raw
-        # .obj/.glb mesh — not a FreeCAD .FCStd document, which is what
-        # export_mesh_stl/export_model both require (they open their source
-        # via FreeCAD's own App.openDocument, which only reads FreeCAD's
-        # native document format). Same "it's already the artifact, just
-        # register+serve it" pattern as generate_urdf_assembly right above.
-        path = result.payload.get("mesh_path")
-        if isinstance(path, str) and path:
-            mesh_format = Path(path).suffix.lstrip(".").lower()
             artifacts_registry.register_artifact(
                 path, format=mesh_format, source="generated", session_id=session["session_id"]
             )
@@ -3277,32 +3257,6 @@ async def _resolve_visual_capture(websocket: WebSocket, session: dict[str, Any],
     await _run_react_loop(websocket, session, messages, state["loop_count"] + 1)
 
 
-def _capture_desktop_context_data_uri() -> str | None:
-    """Implicit Screen Awareness: reuses the exact same capture routine the
-    HITL-gated ``analyze_desktop_screen`` tool call uses
-    (``dana.plugins.os.desktop_vision``), just invoked directly and BEFORE
-    the ReAct loop starts, instead of as a dispatched tool call mid-loop.
-
-    This is a deliberately different consent model from that tool's own
-    HITL gate (``dana.core.react_dispatch.is_mutating_tool``), not a
-    bypass of it: ``analyze_desktop_screen``
-    stays HITL-gated for when the AGENT decides on its own initiative to
-    look at the screen. Here it's the FRONTEND toggle (ChatPanel's Screen
-    Awareness button — see ``ws_chat``'s ``include_desktop_context``
-    handling) that is the user's own explicit, continuously-visible choice
-    to attach a screenshot to every message while it's on; that standing
-    opt-in is the consent, so no per-message approval click is raised for
-    it. Returns ``None`` (never raises) on any capture failure, so a
-    screen-capture error degrades to "send the text with no screenshot"
-    rather than failing the whole turn.
-    """
-    try:
-        image_b64 = _capture_primary_monitor_jpeg_b64()
-    except Exception:  # noqa: BLE001 — capture failure must never crash the turn
-        return None
-    return f"data:image/jpeg;base64,{image_b64}"
-
-
 # Structural Task-Planner forcing: a live stress test (2026-08-30, 7B local
 # model) confirmed the system prompt's "call create_plan first for a
 # multi-step request" rule (dana.core.react_dispatch._FREECAD_SYSTEM_PROMPT
@@ -3827,11 +3781,6 @@ async def ws_chat(websocket: WebSocket, session_id: str | None = None) -> None:
 
             raw_attachments = data.get("attachments")
             attachments = [a for a in raw_attachments if isinstance(a, str)] if isinstance(raw_attachments, list) else None
-
-            if data.get("include_desktop_context") is True:
-                desktop_capture = _capture_desktop_context_data_uri()
-                if desktop_capture is not None:
-                    attachments = [*(attachments or []), desktop_capture]
 
             await _start_user_turn(websocket, session, user_text, attachments=attachments)
     except WebSocketDisconnect:

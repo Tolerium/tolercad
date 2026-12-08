@@ -110,7 +110,6 @@ DEFAULT_REBUILD_GEOMETRY_TOOLS: frozenset[str] = frozenset(
         "anchor_assembly_root",
         "apply_assembly_constraint",
         "define_kinematic_joint",
-        "generate_3d_from_image",
     }
 )
 

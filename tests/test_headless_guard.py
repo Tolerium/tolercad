@@ -25,7 +25,7 @@ def test_headless_prunes_capture_tools_from_schema(monkeypatch: pytest.MonkeyPat
 
 def test_headless_prunes_even_forced_and_hard_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DANA_HEADLESS", "true")
-    forced = rd._llm_tools_schema(frozenset(), force_include=frozenset({"analyze_desktop_screen"}))
+    forced = rd._llm_tools_schema(frozenset(), force_include=frozenset({"execute_vision_analysis"}))
     restricted = rd._llm_tools_schema(hard_restrict_to=frozenset({"take_canvas_screenshot", "create_plan"}))
     assert not _tool_names(forced) & rd.HEADLESS_PRUNED_TOOL_IDS
     assert _tool_names(restricted) == {"create_plan"}

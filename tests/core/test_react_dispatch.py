@@ -2140,9 +2140,9 @@ def test_search_tool_catalog_requires_a_query() -> None:
 
 
 def test_load_specific_tool_unlocks_a_known_tool_id() -> None:
-    result = rd._tool_load_specific_tool({"tool_id": "read_webpage"}, None, None)
+    result = rd._tool_load_specific_tool({"tool_id": "slice_stl_to_gcode"}, None, None)
     assert result["ok"] is True
-    assert result["unlocked_tools"] == ["read_webpage"]
+    assert result["unlocked_tools"] == ["slice_stl_to_gcode"]
 
 
 def test_load_specific_tool_loads_a_tool_outside_the_active_task() -> None:
@@ -2174,8 +2174,8 @@ def test_search_tool_catalog_and_load_specific_tool_are_core_and_have_handlers()
 def test_load_specific_tool_bypasses_the_capability_gate_next_turn() -> None:
     """End-to-end Layer 3 regression: load_specific_tool's own tool-result
     message must make its tool_id reachable on the VERY NEXT turn even when
-    NO active domain covers it at all — "read_webpage" only otherwise lives
-    under "web_tools", which is not active here."""
+    NO active domain covers it at all — "slice_stl_to_gcode" only otherwise
+    lives under "hardware", which is not active here."""
     messages = [
         {"role": "user", "content": "grab that one tool for me"},
         {
@@ -2185,24 +2185,26 @@ def test_load_specific_tool_bypasses_the_capability_gate_next_turn() -> None:
                 {
                     "id": "call_1",
                     "type": "function",
-                    "function": {"name": "load_specific_tool", "arguments": '{"tool_id": "read_webpage"}'},
+                    "function": {"name": "load_specific_tool", "arguments": '{"tool_id": "slice_stl_to_gcode"}'},
                 }
             ],
         },
         {
             "role": "tool",
             "tool_call_id": "call_1",
-            "content": json.dumps({"ok": True, "tool_id": "read_webpage", "unlocked_tools": ["read_webpage"]}),
+            "content": json.dumps(
+                {"ok": True, "tool_id": "slice_stl_to_gcode", "unlocked_tools": ["slice_stl_to_gcode"]}
+            ),
         },
     ]
     force_include_ids = rd._sticky_tool_ids_from_messages(messages)
-    assert "read_webpage" in force_include_ids
+    assert "slice_stl_to_gcode" in force_include_ids
 
-    # No domain active at all — "web_tools" (the only domain that owns
-    # read_webpage) is absent, so without force_include this must be a
-    # core-only schema and read_webpage must be unreachable.
+    # No domain active at all — "hardware" (the only domain that owns
+    # slice_stl_to_gcode) is absent, so without force_include this must be a
+    # core-only schema and slice_stl_to_gcode must be unreachable.
     baseline = rd._llm_tools_schema(frozenset(), query="grab that one tool for me")
-    assert "read_webpage" not in {t["function"]["name"] for t in baseline}
+    assert "slice_stl_to_gcode" not in {t["function"]["name"] for t in baseline}
 
     schema = rd._llm_tools_schema(
         frozenset(),
@@ -2210,7 +2212,7 @@ def test_load_specific_tool_bypasses_the_capability_gate_next_turn() -> None:
         sticky_ids=force_include_ids,
         force_include=force_include_ids,
     )
-    assert "read_webpage" in {t["function"]["name"] for t in schema}
+    assert "slice_stl_to_gcode" in {t["function"]["name"] for t in schema}
 
 
 def test_keyword_suggested_domains_covers_os_tools() -> None:
@@ -2235,11 +2237,11 @@ def test_keyword_suggested_tool_ids_narrows_large_domains_but_not_small_ones() -
     assert freecad_suggested < rd._CAPABILITY_TOOL_IDS["freecad"]  # proper subset, not the whole domain
     assert len(freecad_suggested) <= 8
 
-    web_prompt = "search the web for ISO 4762 M4 cap screw dimensions"
-    web_suggested = rd._keyword_suggested_tool_ids(web_prompt)
-    # web_tools has 2 tools, at/under _MIN_TOOLS_TO_NARROW (8) —
+    hw_prompt = "slice this STL into gcode with prusaslicer for my 3d printer"
+    hw_suggested = rd._keyword_suggested_tool_ids(hw_prompt)
+    # hardware has 4 tools, at/under _MIN_TOOLS_TO_NARROW (8) —
     # narrowing is a no-op for it, so the whole small domain still survives.
-    assert web_suggested == rd._CAPABILITY_TOOL_IDS["web_tools"]
+    assert hw_suggested == rd._CAPABILITY_TOOL_IDS["hardware"]
 
 
 def test_build_system_prompt_with_no_plugins_active_omits_engineering_rules() -> None:
@@ -2320,8 +2322,8 @@ def test_keyword_suggested_domains_detects_cad_intent() -> None:
     assert rd._keyword_suggested_domains("create a cylinder with radius 10") == frozenset({"freecad"})
 
 
-def test_keyword_suggested_domains_detects_web_intent() -> None:
-    assert rd._keyword_suggested_domains("please search the web for this") == frozenset({"web_tools"})
+def test_keyword_suggested_domains_detects_hardware_intent() -> None:
+    assert rd._keyword_suggested_domains("please slice this to gcode for klipper") == frozenset({"hardware"})
 
 
 def test_keyword_suggested_domains_detects_vision_intent() -> None:
@@ -2331,8 +2333,8 @@ def test_keyword_suggested_domains_detects_vision_intent() -> None:
 
 
 def test_keyword_suggested_domains_can_suggest_multiple_domains_at_once() -> None:
-    result = rd._keyword_suggested_domains("take a screenshot and search the web for that error")
-    assert result == frozenset({"vision_tools", "web_tools"})
+    result = rd._keyword_suggested_domains("take a screenshot and slice this to gcode")
+    assert result == frozenset({"vision_tools", "hardware"})
 
 
 def test_keyword_suggested_domains_empty_for_ordinary_chat() -> None:

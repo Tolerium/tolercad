@@ -75,16 +75,10 @@ def test_load_capability_unlocks_os_tools() -> None:
     assert result["ok"] is True
     assert result["domain"] == "os_tools"
     assert result["unlocked_tools"] == [
-        "analyze_desktop_screen",
         "edit_file",
-        "execute_terminal_command",
-        "list_background_services",
         "list_directory",
         "read_file",
-        "run_python_script",
         "search_files",
-        "start_background_service",
-        "stop_background_service",
         "write_file",
     ]
     # Message is deliberately concise now (no per-tool-name enumeration —
@@ -147,16 +141,10 @@ def test_load_capability_exposes_list_directory_on_the_next_turn(
         load_result = _drain_until(ws, "tool_dispatch_end")
         assert load_result["status"] == "success"
         assert load_result["output"]["unlocked_tools"] == [
-            "analyze_desktop_screen",
             "edit_file",
-            "execute_terminal_command",
-            "list_background_services",
             "list_directory",
             "read_file",
-            "run_python_script",
             "search_files",
-            "start_background_service",
-            "stop_background_service",
             "write_file",
         ]
 

@@ -58,17 +58,11 @@ from dana.plugins.freecad.error_digest import digest_error
 from dana.plugins.freecad.engine import pattern_feature_names
 from dana.plugins.freecad import skill_compiler
 from dana.plugins.memory.core_memory import format_core_memory_for_prompt, write_core_memory
-from dana.plugins.os.background_services import list_background_services as _fs_list_background_services
-from dana.plugins.os.background_services import start_background_service as _fs_start_background_service
-from dana.plugins.os.background_services import stop_background_service as _fs_stop_background_service
-from dana.plugins.os.desktop_vision import analyze_desktop_screen as _os_analyze_desktop_screen
 from dana.plugins.os.file_system import edit_file as _fs_edit_file
 from dana.plugins.os.file_system import list_directory as _fs_list_directory
 from dana.plugins.os.file_system import read_file as _fs_read_file
 from dana.plugins.os.file_system import search_files as _fs_search_files
 from dana.plugins.os.file_system import write_file as _fs_write_file
-from dana.plugins.os.process_manager import execute_terminal_command as _fs_execute_terminal_command
-from dana.plugins.os.process_manager import run_python_script as _fs_run_python_script
 from dana.plugins.planning.task_board import cancel_active_task as _tb_cancel_active_task
 from dana.plugins.planning.task_board import cancel_pending_task as _tb_cancel_pending_task
 from dana.plugins.planning.task_board import create_plan as _tb_create_plan
@@ -80,8 +74,6 @@ from dana.plugins.vision.image_analysis import analyze_reference_design as _visi
 from dana.plugins.vision.image_analysis import resolution_summary as _vision_resolution_summary
 from dana.plugins.vision.image_analysis import resolve_sketch_graph as _vision_resolve_sketch_graph
 from dana.plugins.vision.image_analysis import analyze_workspace_image as _vision_analyze_workspace_image
-from dana.plugins.web.research import read_webpage as _web_read_webpage
-from dana.plugins.web.research import search_web as _web_search_web
 from dana.plugins.hardware.printer_tools import dispatch_to_printer as _hw_dispatch_to_printer
 from dana.plugins.hardware.printer_tools import emergency_stop as _hw_emergency_stop
 from dana.plugins.hardware.printer_tools import pause_print as _hw_pause_print
@@ -169,15 +161,6 @@ def _tool_query_geometry_properties(args: dict[str, Any], _engine: Any, _cp: Any
     from dana.tools.geometry_analyzer import query_geometry_properties
 
     return query_geometry_properties(str(args.get("mesh_path") or ""))
-
-
-def _tool_generate_3d_from_image(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
-    from dana.tools.image_to_3d import generate_3d_from_image
-
-    image_path = str(args.get("image_path") or "").strip()
-    if not image_path:
-        return {"ok": False, "error": "generate_3d_from_image requires image_path"}
-    return json.loads(generate_3d_from_image(image_path))
 
 
 def _tool_import_and_solidify_mesh(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
@@ -1767,19 +1750,12 @@ def _tool_delete_skill(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str
 
 
 # os_tools domain — sandboxed real filesystem access (dana.plugins.os.
-# file_system) plus time-boxed script execution (dana.plugins.os.
-# process_manager), gated exactly like any other capability domain:
+# file_system), gated exactly like any other capability domain:
 # reachable only once "os_tools" is in the session's effective capabilities
 # (the LLM is simply never offered these schemas until then). write_file
-# and run_python_script also declare no "read_only": true, so they
-# additionally suspend for HITL approval — list_directory/read_file are
-# read-only and dispatch immediately.
-#
-# run_python_script (not "execute_python_script") deliberately avoids
-# colliding with dana/tools/actuators.py's own, DIFFERENT
-# "execute_python_script" tool (execution_jail-scoped, background-job
-# capable, used by dana.core.agent_loop's separate broker) — reusing that
-# id would have silently overwritten its tools.json schema entry.
+# and edit_file declare no "read_only": true, so they additionally suspend
+# for HITL approval — list_directory/read_file/search_files are read-only
+# and dispatch immediately.
 
 
 def _tool_list_directory(
@@ -1823,63 +1799,6 @@ def _tool_search_files(
     args: dict[str, Any], _engine: Any, _cp: Any, *, allowed_mounts: list[str] | None = None
 ) -> dict[str, Any]:
     return _fs_search_files(str(args.get("directory_path") or "."), str(args.get("query") or ""), allowed_mounts)
-
-
-def _tool_run_python_script(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
-    if platform_factory.IS_HF_SPACE:
-        return _CLOUD_SECURITY_RESTRICTION
-    raw_args = args.get("args")
-    script_args = [str(a) for a in raw_args] if isinstance(raw_args, list) else None
-    return _fs_run_python_script(str(args.get("script_path") or ""), script_args)
-
-
-def _tool_execute_terminal_command(
-    args: dict[str, Any], _engine: Any, _cp: Any, *, allowed_mounts: list[str] | None = None
-) -> dict[str, Any]:
-    if platform_factory.IS_HF_SPACE:
-        return _CLOUD_SECURITY_RESTRICTION
-    return _fs_execute_terminal_command(
-        str(args.get("command") or ""), str(args.get("working_dir") or "."), allowed_mounts
-    )
-
-
-def _tool_start_background_service(
-    args: dict[str, Any], _engine: Any, _cp: Any, *, allowed_mounts: list[str] | None = None
-) -> dict[str, Any]:
-    return _fs_start_background_service(
-        str(args.get("command") or ""),
-        str(args.get("alias") or ""),
-        str(args.get("working_dir") or "."),
-        allowed_mounts,
-    )
-
-
-def _tool_stop_background_service(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
-    return _fs_stop_background_service(str(args.get("alias") or ""))
-
-
-def _tool_list_background_services(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
-    return _fs_list_background_services()
-
-
-# web_tools domain — keyless DuckDuckGo search + httpx/BeautifulSoup page
-# extraction (dana.plugins.web.research), gated exactly like os_tools:
-# reachable only once "web_tools" is in the session's effective
-# capabilities. Both tools are read-only reconnaissance ("read_only": true
-# in their tools.json entries), dispatching immediately with no HITL approval.
-
-
-def _tool_search_web(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
-    raw_max_results = args.get("max_results")
-    try:
-        max_results = int(raw_max_results) if raw_max_results is not None else 5
-    except (TypeError, ValueError):
-        max_results = 5
-    return _web_search_web(str(args.get("query") or ""), max_results)
-
-
-def _tool_read_webpage(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
-    return _web_read_webpage(str(args.get("url") or ""))
 
 
 # hardware domain — dana.plugins.hardware.slicer: runs the PrusaSlicer CLI
@@ -2109,20 +2028,6 @@ def _tool_build_part_from_sketch(
     }
 
 
-# Desktop Omni-Vision (dana.plugins.os.desktop_vision) — also needs the
-# session's BYOK api_keys (see _TOOLS_NEEDING_API_KEYS near
-# dispatch_tool_call below), same reason analyze_workspace_image does.
-# UNLIKE analyze_workspace_image, this one declares no "read_only": true: capturing
-# the user's actual desktop (not a sandboxed artifact this agent already
-# wrote) is a high-privacy action regardless of what ends up on screen, so
-# it must always pause for explicit human approval first — see
-# dana.plugins.os.desktop_vision's module docstring.
-def _tool_analyze_desktop_screen(
-    args: dict[str, Any], _engine: Any, _cp: Any, *, api_keys: dict[str, str] | None = None
-) -> dict[str, Any]:
-    return _os_analyze_desktop_screen(str(args.get("query") or ""), api_keys=api_keys)
-
-
 def _tool_query_engineering_standard(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
     from dana.plugins.freecad.engineering_standards import query_engineering_standard
 
@@ -2147,7 +2052,7 @@ VISUAL_INSPECTION_TOOLS: frozenset[str] = frozenset({"take_canvas_screenshot"})
 # called from a stale history anyway) short-circuits to a "skipped" result
 # instead of suspending the loop on a frontend that will never answer.
 HEADLESS_PRUNED_TOOL_IDS: frozenset[str] = frozenset(
-    {"take_canvas_screenshot", "execute_vision_analysis", "analyze_desktop_screen"}
+    {"take_canvas_screenshot", "execute_vision_analysis"}
 )
 _HEADLESS_SCREENSHOT_RESULT = {
     "ok": True,
@@ -5834,7 +5739,6 @@ def _tool_insert_standard_part(args: dict[str, Any], _engine: Any, _cp: Any) -> 
 
 TOOL_HANDLERS: dict[str, Callable[[dict[str, Any], Any, Any], dict[str, Any]]] = {
     "create_freecad_box": _tool_create_box,
-    "generate_3d_from_image": _tool_generate_3d_from_image,
     "import_and_solidify_mesh": _tool_import_and_solidify_mesh,
     "query_geometry_properties": _tool_query_geometry_properties,
     "read_system_architecture": _tool_read_system_architecture,
@@ -5902,21 +5806,13 @@ TOOL_HANDLERS: dict[str, Callable[[dict[str, Any], Any, Any], dict[str, Any]]] =
     "write_file": _tool_write_file,
     "edit_file": _tool_edit_file,
     "search_files": _tool_search_files,
-    "run_python_script": _tool_run_python_script,
-    "execute_terminal_command": _tool_execute_terminal_command,
-    "start_background_service": _tool_start_background_service,
-    "stop_background_service": _tool_stop_background_service,
-    "list_background_services": _tool_list_background_services,
-    "search_web": _tool_search_web,
     "dispatch_to_printer": _tool_dispatch_to_printer,
     "pause_print": _tool_pause_print,
     "emergency_stop": _tool_emergency_stop,
     "slice_stl_to_gcode": _tool_slice_stl_to_gcode,
-    "read_webpage": _tool_read_webpage,
     "analyze_workspace_image": _tool_analyze_workspace_image,
     "analyze_reference_design": _tool_analyze_reference_design,
     SKETCH_BUILD_TOOL_ID: _tool_build_part_from_sketch,
-    "analyze_desktop_screen": _tool_analyze_desktop_screen,
     "query_engineering_standard": _tool_query_engineering_standard,
     "take_canvas_screenshot": _tool_take_canvas_screenshot,
     PARAMETER_EDIT_TOOL_ID: _tool_update_cad_parameters,
@@ -6007,12 +5903,6 @@ def is_mutating_tool(tool_id: str) -> bool:
 
 
 def describe_tool_call(call: ToolCall) -> str:
-    if call.tool_id == "generate_3d_from_image":
-        image_path = call.arguments.get("image_path", "an image")
-        return (
-            f"Send {image_path} to a free third-party Hugging Face Space (TripoSR, "
-            "with CRM/zero123plus as fallbacks) to reconstruct it into a 3D mesh."
-        )
     if call.tool_id == "import_and_solidify_mesh":
         mesh_path = call.arguments.get("mesh_path", "?")
         object_name = call.arguments.get("object_name", "?")
@@ -6162,9 +6052,6 @@ def describe_tool_call(call: ToolCall) -> str:
         return f"Look up the engineering standard dimensions for '{call.arguments.get('query', '?')}'."
     if call.tool_id == "take_canvas_screenshot":
         return "Capture and visually inspect the current 3D viewport."
-    if call.tool_id == "analyze_desktop_screen":
-        query = call.arguments.get("query", "?")
-        return f"Capture your ACTUAL DESKTOP screen (primary monitor) and ask a vision model: \"{query}\"."
     if call.tool_id == "save_new_skill":
         name = call.arguments.get("skill_name", "?")
         return f"Save and permanently load a new skill named `{name}` (writes skills/{name}.py)."
@@ -6174,18 +6061,6 @@ def describe_tool_call(call: ToolCall) -> str:
     if call.tool_id == "edit_file":
         path = call.arguments.get("path", "?")
         return f"Apply a surgical search-and-replace edit to `{path}`."
-    if call.tool_id == "execute_terminal_command":
-        command = call.arguments.get("command", "?")
-        working_dir = call.arguments.get("working_dir") or "."
-        return f"Run shell command `{command}` in `{working_dir}`."
-    if call.tool_id == "start_background_service":
-        command = call.arguments.get("command", "?")
-        alias = call.arguments.get("alias", "?")
-        working_dir = call.arguments.get("working_dir") or "."
-        return f"Start background service `{alias}` (`{command}` in `{working_dir}`) — runs until stopped."
-    if call.tool_id == "stop_background_service":
-        alias = call.arguments.get("alias", "?")
-        return f"Stop the background service `{alias}` (kills its entire process tree)."
     if call.tool_id == "slice_stl_to_gcode":
         stl = call.arguments.get("stl_filepath", "?")
         profile = call.arguments.get("printer_profile") or "mk4_default"
@@ -6376,14 +6251,9 @@ _FREECAD_TOOL_IDS = frozenset(
         "prevent_focus_steal",
         "query_engineering_standard",
         "query_geometry_properties",
-        "generate_3d_from_image",  # Image-to-3D via free Hugging Face Spaces
-        # (dana.tools.image_to_3d) — its output feeds the same CAD pipeline
-        # (inspect/export/assemble) create_freecad_*'s own output does, so
-        # same domain rather than a separate one nothing currently activates.
         "import_and_solidify_mesh",  # Mesh-to-solid bridge (dana.plugins.freecad
-        # .mesh_ops) — the mandatory next step for a generate_3d_from_image
-        # result before any perform_freecad_*/create_assembly_mate call can
-        # touch it; same domain as both.
+        # .mesh_ops) — converts imported .stl/.obj/.glb triangle meshes into a
+        # real B-Rep solid before perform_freecad_*/create_assembly_mate calls.
     }
 )
 
@@ -6496,23 +6366,7 @@ _FREECAD_ESSENTIAL_TOOL_IDS = frozenset(
 # search_files does — recursive grep is read-only reconnaissance (same
 # policy as list_directory/read_file), meant to be dispatched freely so the
 # model can locate something BEFORE spending a HITL-gated edit_file/
-# write_file call on it. analyze_desktop_screen
-# (dana.plugins.os.desktop_vision — Desktop Omni-Vision) lives in this same
-# domain despite touching no filesystem path at all: it's grouped with the
-# OS-level capabilities, not vision_tools, since it's a real-desktop
-# action, not sandboxed-artifact inspection. Also declares no "read_only":
-# true (privacy gate, not a file mutation). execute_terminal_command
-# (dana.plugins.os.process_manager — Generalized Terminal Execution) is the
-# HIGHEST-RISK tool in this whole registry (a raw shell=True string, not a
-# fixed argv list the way run_python_script is) — also un-annotated,
-# non-negotiably. start_background_service/stop_background_service
-# (dana.plugins.os.background_services — Background Process Management) are
-# the non-blocking counterpart to execute_terminal_command, for a command
-# that's never expected to exit on its own (a dev server, a watcher) —
-# both ALSO declare no "read_only": true (same shell=True/tree-kill stakes);
-# list_background_services is the one read-only member of that trio (just
-# reports which aliases are still running) and DOES declare "read_only":
-# true, same policy as search_files above.
+# write_file call on it.
 _OS_TOOLS_TOOL_IDS = frozenset(
     {
         "list_directory",
@@ -6520,19 +6374,8 @@ _OS_TOOLS_TOOL_IDS = frozenset(
         "write_file",
         "edit_file",
         "search_files",
-        "run_python_script",
-        "execute_terminal_command",
-        "start_background_service",
-        "stop_background_service",
-        "list_background_services",
-        "analyze_desktop_screen",
     }
 )
-
-# Real, keyless web research (dana.plugins.web.research) — both tools are
-# read-only reconnaissance (search + page-text extraction), both declare
-# "read_only": true in tools.json.
-_WEB_TOOLS_TOOL_IDS = frozenset({"search_web", "read_webpage"})
 
 # VLM analysis of a sandboxed image file or of the live CAD viewport
 # (execute_vision_analysis — in no domain at all after the regex dispatcher
@@ -6587,7 +6430,6 @@ _CAPABILITY_TOOL_IDS: dict[str, frozenset[str]] = {
     "freecad_essential": _FREECAD_ESSENTIAL_TOOL_IDS,
     "freecad_full": _FREECAD_TOOL_IDS,
     "os_tools": _OS_TOOLS_TOOL_IDS,
-    "web_tools": _WEB_TOOLS_TOOL_IDS,
     "vision_tools": _VISION_TOOLS_TOOL_IDS,
     "hardware": _HARDWARE_TOOL_IDS,
     # Autonomous Skill Acquisition (dana.core.skill_loader) — unlike every
@@ -8951,23 +8793,6 @@ _CAD_INTENT_KEYWORDS = frozenset(
     }
 )
 
-# _WEB_TOOLS_TOOL_IDS ("search_web", "read_webpage") — narrow on purpose:
-# generic verbs like "search" or "look up" are common outside of an actual
-# web-search request, so these lean on phrases that name the web itself.
-_WEB_INTENT_KEYWORDS = frozenset(
-    {
-        "search the web",
-        "google",
-        "look it up online",
-        "browse to",
-        "webpage",
-        "website",
-        "http://",
-        "https://",
-        "www.",
-    }
-)
-
 # _VISION_TOOLS_TOOL_IDS ("analyze_workspace_image") — screen/image-specific
 # phrases only; a bare "look" or "see" is too generic to use alone.
 _VISION_INTENT_KEYWORDS = frozenset(
@@ -8983,12 +8808,9 @@ _VISION_INTENT_KEYWORDS = frozenset(
     }
 )
 
-# _OS_TOOLS_TOOL_IDS (filesystem/shell access) — the last of the four
-# curated domains to get pre-router coverage; without this, "read this file"/
-# "run this script" used to dead-end at a wasted Turn 0 the same way CAD/
-# coder requests once did, before load_capability got called autonomously.
-# "list" / "read" / "run" alone are too generic for everyday chat, so every
-# phrase here names the filesystem/process action explicitly.
+# _OS_TOOLS_TOOL_IDS (sandboxed workspace filesystem access).
+# "list" / "read" alone are too generic for everyday chat, so every
+# phrase here names the filesystem action explicitly.
 _OS_TOOLS_INTENT_KEYWORDS = frozenset(
     {
         "list directory",
@@ -8996,23 +8818,12 @@ _OS_TOOLS_INTENT_KEYWORDS = frozenset(
         "write file",
         "edit file",
         "search files",
-        "run this script",
-        "run python script",
-        "terminal command",
-        "shell command",
-        "background service",
         "file system",
         "filesystem",
     }
 )
 
-# Domain name (a _CAPABILITY_TOOL_IDS key) -> its keyword set. Checked live
-# against _CAPABILITY_TOOL_IDS in _keyword_suggested_domains rather than
-# assumed present, since "software_engineering" only exists once
-# refresh_plugin_tools() has actually loaded coder_plugin's manifest.json —
-# see _CAPABILITY_TOOL_IDS's own module-import-time refresh_plugin_tools()
-# call at the bottom of this file for why that's reliably true by the time
-# any real turn runs, without hardcoding the assumption here too.
+# Domain name (a _CAPABILITY_TOOL_IDS key) -> its keyword set.
 _HARDWARE_INTENT_KEYWORDS = frozenset(
     {"3d printer", "start the print", "start a print", "send it to the printer", "send to printer",
      "klipper", "moonraker", "gcode", "g-code", "slice", "slicer", "prusaslicer",
@@ -9021,7 +8832,6 @@ _HARDWARE_INTENT_KEYWORDS = frozenset(
 
 _DOMAIN_INTENT_KEYWORDS: dict[str, frozenset[str]] = {
     "freecad": _CAD_INTENT_KEYWORDS,
-    "web_tools": _WEB_INTENT_KEYWORDS,
     "vision_tools": _VISION_INTENT_KEYWORDS,
     "os_tools": _OS_TOOLS_INTENT_KEYWORDS,
     "hardware": _HARDWARE_INTENT_KEYWORDS,
@@ -10059,22 +9869,17 @@ _TOOLS_NEEDING_API_KEYS = frozenset(
     {
         "analyze_workspace_image",
         "analyze_reference_design",
-        "analyze_desktop_screen",
         "dispatch_to_printer",
         "pause_print",
         "emergency_stop",
     }
 )
 
-# Dynamic Workspace Mounting — the os_tools file/process septet, which need
+# Dynamic Workspace Mounting — os_tools file ops and hardware tools that need
 # the session's currently-registered external mounts (dana.api.workspace's
 # on-disk registry) threaded down to resolve_sandboxed_path's allowed_mounts
 # param. Same narrow-allowlist pattern as _TOOLS_NEEDING_API_KEYS above; a
 # tool may be in both (dispatch_tool_call passes each extra independently).
-# stop_background_service/
-# list_background_services are deliberately absent: neither takes a path at
-# all (an alias-only lookup, and a no-argument status listing), so there is
-# nothing for allowed_mounts to thread into.
 _TOOLS_NEEDING_MOUNTS = frozenset(
     {
         "list_directory",
@@ -10082,8 +9887,6 @@ _TOOLS_NEEDING_MOUNTS = frozenset(
         "write_file",
         "edit_file",
         "search_files",
-        "execute_terminal_command",
-        "start_background_service",
         "dispatch_to_printer",  # also in _TOOLS_NEEDING_API_KEYS (its Moonraker key)
         "slice_stl_to_gcode",
     }

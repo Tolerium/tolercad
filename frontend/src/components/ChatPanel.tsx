@@ -68,9 +68,6 @@ function resizeImageToDataUri(file: File, maxDimension = MAX_ATTACHMENT_DIMENSIO
 // the CadPlugin's DAG Monitor) falls back to a generic gear + its raw
 // tool_name, never breaking the feed for an unmapped id.
 const TOOL_ACTIVITY_LABELS: Record<string, { icon: string; label: string }> = {
-  search_web: { icon: "🔎", label: "Searching the web" },
-  read_webpage: { icon: "🌐", label: "Reading a webpage" },
-  run_python_script: { icon: "🐍", label: "Executing Python script" },
   write_file: { icon: "📝", label: "Writing a file" },
   read_file: { icon: "📄", label: "Reading a file" },
   list_directory: { icon: "📁", label: "Listing files" },
@@ -209,7 +206,7 @@ type Props = {
   isThinking: boolean;
   /** Live token stream of the current reasoning step ("" when none). */
   streamingText?: string;
-  onSend: (text: string, attachments?: string[], includeDesktopContext?: boolean) => void;
+  onSend: (text: string, attachments?: string[]) => void;
   onAbort: () => void;
   onHitlRespond: (requestId: string, approved: boolean, parameters?: Record<string, unknown>) => void;
 };
@@ -229,16 +226,11 @@ export function ChatPanel({
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  // Implicit Screen Awareness — persists across sends (a standing opt-in,
-  // not a one-shot flag) until the user clicks it off again; see
-  // useChatSocket.sendMessage's `includeDesktopContext` param for how this
-  // reaches dana/api/server.py's ws_chat.
-  const [desktopContextEnabled, setDesktopContextEnabled] = useState(false);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!draft.trim() && attachments.length === 0) return;
-    onSend(draft, attachments.map((a) => a.dataUrl), desktopContextEnabled);
+    onSend(draft, attachments.map((a) => a.dataUrl));
     setDraft("");
     setAttachments([]);
   };
@@ -332,7 +324,7 @@ export function ChatPanel({
       {messages.length === 0 && (
         <div className="chat-panel__quick-prompts">
           {QUICK_PROMPTS.map((p) => (
-            <button key={p} type="button" onClick={() => onSend(p, undefined, desktopContextEnabled)}>
+            <button key={p} type="button" onClick={() => onSend(p)}>
               {p}
             </button>
           ))}
@@ -357,12 +349,6 @@ export function ChatPanel({
         </div>
       )}
       {attachError && <div className="chat-panel__attachment-error">{attachError}</div>}
-
-      {desktopContextEnabled && (
-        <div className="chat-panel__desktop-context-note">
-          🖥️ Screen Awareness is on — your screen is attached to every message you send.
-        </div>
-      )}
 
       {turnActive && (
         <div className="chat-panel__abort-row">
@@ -392,20 +378,6 @@ export function ChatPanel({
           onClick={() => fileInputRef.current?.click()}
         >
           📎
-        </button>
-        <button
-          type="button"
-          className={`chat-panel__desktop-toggle ${desktopContextEnabled ? "chat-panel__desktop-toggle--active" : ""}`}
-          title={
-            desktopContextEnabled
-              ? "Screen Awareness is on — click to stop attaching your screen"
-              : "Enable Screen Awareness — attach your screen to every message"
-          }
-          aria-pressed={desktopContextEnabled}
-          disabled={connection !== "open"}
-          onClick={() => setDesktopContextEnabled((prev) => !prev)}
-        >
-          🖥️
         </button>
         <input
           value={draft}

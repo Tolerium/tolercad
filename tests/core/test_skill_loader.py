@@ -210,12 +210,12 @@ def test_save_new_skill_is_itself_mutating_and_core() -> None:
 
 def test_save_new_skill_rejects_collision_with_existing_tool_id() -> None:
     handler = rd.TOOL_HANDLERS["save_new_skill"]
-    args = {"skill_name": "search_web", "python_code": _DOUBLE_CODE, "schema": _double_schema(name="search_web")}
+    args = {"skill_name": "list_directory", "python_code": _DOUBLE_CODE, "schema": _double_schema(name="list_directory")}
 
     result = handler(args, None, None)
 
     assert result["ok"] is False
-    assert "search_web" not in rd._USER_SKILL_TOOL_IDS
+    assert "list_directory" not in rd._USER_SKILL_TOOL_IDS
 
 
 def test_saved_skill_is_dispatchable_via_dispatch_tool_call() -> None:

@@ -117,7 +117,6 @@ def _harden_tool_registry() -> None:
     # The printer tools make REAL network requests (unlike the mocked CAD
     # tools), and on this host "a LAN address" means the Space's own network.
     for tool_id in (
-        "execute_terminal_command",
         "dispatch_to_printer",
         "pause_print",
         "emergency_stop",

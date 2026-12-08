@@ -899,15 +899,18 @@ def test_tool_dispatch_start_and_end_emitted_for_non_mutating_tool(
 def test_tool_dispatch_start_args_summary_surfaces_the_identifying_argument(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mock_llm(monkeypatch, [ToolCall(tool_id="search_web", arguments={"query": "gearbox torque rating", "max_results": 3})])
+    _mock_llm(
+        monkeypatch,
+        [ToolCall(tool_id="query_engineering_standard", arguments={"query": "M4 clearance hole"})],
+    )
     with client.websocket_connect("/ws/chat") as ws:
         ws.receive_json()  # ready
-        ws.send_json({"type": "update_context", "active_plugins": ["web_tools"]})
-        ws.send_json({"text": "look up gearbox torque ratings"})
+        ws.send_json({"type": "update_context", "active_plugins": ["freecad"]})
+        ws.send_json({"text": "look up M4 clearance hole standard"})
 
         dispatch_start = _drain_until(ws, "tool_dispatch_start")
-        assert dispatch_start["tool_name"] == "search_web"
-        assert dispatch_start["args_summary"] == "gearbox torque rating"
+        assert dispatch_start["tool_name"] == "query_engineering_standard"
+        assert dispatch_start["args_summary"] == "M4 clearance hole"
 
 
 def test_tool_dispatch_start_args_summary_is_truncated_for_long_values(
@@ -1211,121 +1214,6 @@ def _capture_provider_messages(monkeypatch: pytest.MonkeyPatch, *, tool_calls: l
 
     monkeypatch.setattr(react_dispatch, "ModelProvider", _CapturingProvider)
     return captured
-
-
-# --------------------------------------------------------------------------
-# Implicit Screen Awareness — "include_desktop_context" on a plain chat
-# message synchronously captures the desktop (dana.plugins.os.desktop_vision's
-# _capture_primary_monitor_jpeg_b64, imported as-is into dana.api.server) and
-# attaches it BEFORE the ReAct loop's first LLM call, with no dispatched
-# analyze_desktop_screen tool call and no HITL approval gate — the whole
-# point being to skip the latency of a mid-loop tool round trip.
-# --------------------------------------------------------------------------
-
-
-def test_include_desktop_context_attaches_capture_as_multimodal_content(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(server_module, "_capture_primary_monitor_jpeg_b64", lambda: "FAKEBASE64==")
-    captured = _capture_provider_messages(monkeypatch)
-
-    with client.websocket_connect("/ws/chat") as ws:
-        ws.receive_json()  # ready
-        ws.send_json({"text": "what's wrong with this code?", "include_desktop_context": True})
-        _drain_until(ws, "assistant_message")
-
-    user_message = next(m for m in captured["messages"] if m["role"] == "user")
-    assert isinstance(user_message["content"], list)
-    assert user_message["content"][0] == {"type": "text", "text": "what's wrong with this code?"}
-    image_parts = [p for p in user_message["content"] if p["type"] == "image_url"]
-    assert len(image_parts) == 1
-    assert image_parts[0]["image_url"]["url"] == "data:image/jpeg;base64,FAKEBASE64=="
-
-
-def test_include_desktop_context_combines_with_explicit_attachments(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(server_module, "_capture_primary_monitor_jpeg_b64", lambda: "FAKEBASE64==")
-    captured = _capture_provider_messages(monkeypatch)
-    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-
-    with client.websocket_connect("/ws/chat") as ws:
-        ws.receive_json()  # ready
-        ws.send_json({"text": "compare these", "attachments": [png], "include_desktop_context": True})
-        _drain_until(ws, "assistant_message")
-
-    user_message = next(m for m in captured["messages"] if m["role"] == "user")
-    image_urls = [p["image_url"]["url"] for p in user_message["content"] if p["type"] == "image_url"]
-    assert image_urls == [png, "data:image/jpeg;base64,FAKEBASE64=="]
-
-
-def test_include_desktop_context_false_or_absent_never_captures(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The capture function must not even be called unless the flag is
-    explicitly True — an ordinary text turn must never trigger a desktop
-    grab."""
-    calls: list[bool] = []
-    monkeypatch.setattr(server_module, "_capture_primary_monitor_jpeg_b64", lambda: calls.append(True) or "unused")
-    _mock_llm(monkeypatch, "Hello!")
-
-    with client.websocket_connect("/ws/chat") as ws:
-        ws.receive_json()  # ready
-        ws.send_json({"text": "hi"})
-        assistant = _drain_until(ws, "assistant_message")
-        assert assistant["content"] == "Hello!"
-
-    assert calls == []
-
-
-def test_include_desktop_context_capture_failure_degrades_to_text_only(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A capture failure (no display, mss/Pillow error, permission denial)
-    must never crash the turn — it degrades to the plain-text turn, same as
-    the flag being off."""
-
-    def _boom() -> str:
-        raise RuntimeError("no display available")
-
-    monkeypatch.setattr(server_module, "_capture_primary_monitor_jpeg_b64", _boom)
-    captured = _capture_provider_messages(monkeypatch)
-
-    with client.websocket_connect("/ws/chat") as ws:
-        ws.receive_json()  # ready
-        ws.send_json({"text": "hi", "include_desktop_context": True})
-        assistant = _drain_until(ws, "assistant_message")
-        assert assistant["content"] == "done"
-
-    user_message = next(m for m in captured["messages"] if m["role"] == "user")
-    assert user_message["content"] == "hi"
-
-
-def test_include_desktop_context_does_not_trigger_hitl_approval(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The toggle is a standing user opt-in, not an agent-initiated
-    analyze_desktop_screen tool call — no hitl_approval_required must ever
-    be raised just because a screenshot was attached this way."""
-    monkeypatch.setattr(server_module, "_capture_primary_monitor_jpeg_b64", lambda: "FAKEBASE64==")
-    _mock_llm(monkeypatch, "Looks fine to me.")
-
-    with client.websocket_connect("/ws/chat") as ws:
-        ws.receive_json()  # ready
-        ws.send_json({"text": "what's wrong with this code?", "include_desktop_context": True})
-
-        seen_before_final: list[dict[str, Any]] = []
-        assistant = None
-        for _ in range(20):
-            msg = ws.receive_json()
-            if msg["type"] == "assistant_message":
-                assistant = msg
-                break
-            seen_before_final.append(msg)
-
-    assert assistant is not None
-    assert assistant["content"] == "Looks fine to me."
-    assert not any(m["type"] == "hitl_approval_required" for m in seen_before_final)
 
 
 def test_abort_turn_with_nothing_pending_does_not_affect_the_next_turn(

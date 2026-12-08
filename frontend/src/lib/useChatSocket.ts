@@ -732,17 +732,7 @@ export function useChatSocket(
   // build_user_message turns into the OpenAI-wire multimodal content array
   // for that turn. An empty/omitted array keeps the plain-string payload
   // shape every existing test/backend path already expects.
-  //
-  // `includeDesktopContext` is Implicit Screen Awareness's toggle state
-  // (ChatPanel's monitor button) — sent as `include_desktop_context` so
-  // ws_chat captures the desktop itself (dana.plugins.os.desktop_vision's
-  // _capture_primary_monitor_jpeg_b64, reused as-is, never duplicated here)
-  // and appends it to this turn's attachments BEFORE the ReAct loop starts,
-  // rather than the agent spending a whole turn dispatching (and pausing
-  // for HITL approval on) analyze_desktop_screen. Omitted entirely when
-  // false/undefined, matching cleanAttachments' same "don't send a falsy
-  // field" convention below.
-  const sendMessage = useCallback((text: string, attachments?: string[], includeDesktopContext?: boolean) => {
+  const sendMessage = useCallback((text: string, attachments?: string[]) => {
     const trimmed = text.trim();
     const cleanAttachments = attachments?.filter(Boolean) ?? [];
     if ((!trimmed && cleanAttachments.length === 0) || socketRef.current?.readyState !== WebSocket.OPEN) return;
@@ -755,7 +745,6 @@ export function useChatSocket(
       JSON.stringify({
         text: trimmed,
         ...(cleanAttachments.length ? { attachments: cleanAttachments } : {}),
-        ...(includeDesktopContext ? { include_desktop_context: true } : {}),
       })
     );
   }, []);
