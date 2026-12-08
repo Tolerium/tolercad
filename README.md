@@ -6,6 +6,8 @@
 
 TolerCAD is Tolerium's open-source, multi-step CAD engineering product. Describe a part or provide a drawing; it plans the build, drives a real FreeCAD kernel through typed tools, verifies geometry, and exports a standalone macro that rebuilds the part without the agent.
 
+**Demo video (1:55):** [text prompt to a verified FreeCAD solid and Prusa MK4S G-code](https://youtu.be/Mwp9sWo2o3Q)
+
 The internal Python package remains `dana` in v1.0 for stability; public branding does not change module imports, CLI entrypoints, or `DANA_*` environment variables.
 
 | | |
@@ -151,7 +153,7 @@ DANA_HEADLESS=true DANA_OS_DRY_RUN=1 python -m pytest
 cd frontend && npx playwright install chromium && npm run test:e2e   # UI tests, no FreeCAD or API key (PowerShell on Windows)
 ```
 
-A two-minute walkthrough of the pipeline is scripted in [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md).
+A two-minute walkthrough of the pipeline is scripted in [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md) and recorded on [YouTube](https://youtu.be/Mwp9sWo2o3Q).
 
 ## Repository map
 
