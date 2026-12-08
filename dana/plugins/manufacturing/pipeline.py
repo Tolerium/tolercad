@@ -1,4 +1,4 @@
-"""One-call manufacturing pipeline for an assembly: BOM -> URDF -> 2D
+"""One-call manufacturing pipeline for an assembly: BOM -> collisions -> 2D
 blueprint -> per-part printability -> per-part slicing, ending at G-code
 that is ready to print.
 
@@ -16,7 +16,7 @@ argument validation and name resolution.
 With ``auto_orient`` (the default), a part check_printability says would
 print better in another principal pose gets a rotated copy of its print STL
 (``<part>_oriented.stl``, resting on Z = 0) and that copy is sliced. Only the
-print file turns: the CAD part, its exported STL, the URDF and the drawing
+print file turns: the CAD part, its exported STL, and the drawing
 keep the modelled pose.
 """
 
@@ -148,12 +148,7 @@ def execute_manufacturing_pipeline(
         }
     part_names = [p["name"] for p in bom["parts"]]
 
-    # export_assembly_to_urdf requires a collision check first (the dispatch
-    # gate does not see calls made from here, so the order is kept by hand).
-    urdf: dict[str, Any] = {}
     collisions = step("validate_assembly_collisions", {"assembly_name": assembly})
-    if collisions.get("ok"):
-        urdf = step("export_assembly_to_urdf", {"assembly_name": assembly})
 
     # Named after the assembly: the default is the source file's name, which
     # for every session object is the shared Session_Active document.
@@ -243,7 +238,7 @@ def execute_manufacturing_pipeline(
     if auto_oriented:
         next_step += (
             f" Auto-oriented for printing: {auto_oriented} (only their print STL was rotated, see "
-            "applied_orientation; the CAD model, URDF and drawing keep the modelled pose)."
+            "applied_orientation; the CAD model and drawing keep the modelled pose)."
         )
     if bom.get("stability_warning"):
         next_step += f" Stability: {bom['stability_warning']}"
@@ -275,7 +270,6 @@ def execute_manufacturing_pipeline(
         "name": assembly,
         "artifacts": {
             "bom_csv": bom.get("path"),
-            "urdf": urdf.get("path"),
             "blueprint_pdf": blueprint.get("path") if blueprint.get("ok") else None,
             "gcode": [r["gcode_filepath"] for r in ready],
         },

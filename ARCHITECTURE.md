@@ -120,9 +120,7 @@ files inside Dana's workspace.
   its own stable numbering), `check_printability` runs the real
   `build_report` on the mesh, and `validate_assembly_collisions` uses
   manifold3d for overlap volume and clearance. Pipes and helices are real
-  sweeps, `position_assembly_part` moves the mesh, and
-  `export_assembly_to_urdf` writes per-link meshes with exact mass
-  properties. `generate_2d_blueprint` projects the mesh's creases,
+  sweeps and `position_assembly_part` moves the mesh. `generate_2d_blueprint` projects the mesh's creases,
   boundaries and per-view silhouettes into the same page layout TechDraw
   writes, hidden edges dashed (each edge's midpoint ray-cast toward the
   viewer), and renders the same PDF/SVG/DXF. `export_model(..., "step")`

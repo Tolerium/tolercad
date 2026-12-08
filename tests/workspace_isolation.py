@@ -36,7 +36,6 @@ PATH_HOLDING_MODULES: tuple[str, ...] = (
     "dana.plugins.manufacturing.bom_exporter",
     "dana.plugins.memory.core_memory",
     "dana.tools.image_to_3d",
-    "dana.tools.urdf_builder",
 )
 
 

@@ -171,18 +171,6 @@ def _tool_query_geometry_properties(args: dict[str, Any], _engine: Any, _cp: Any
     return query_geometry_properties(str(args.get("mesh_path") or ""))
 
 
-def _tool_generate_urdf_assembly(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
-    from dana.tools.urdf_builder import generate_urdf_assembly
-
-    return json.loads(
-        generate_urdf_assembly(
-            str(args.get("robot_name") or "Robot"),
-            list(args.get("links") or []),
-            list(args.get("joints") or []),
-        )
-    )
-
-
 def _tool_generate_3d_from_image(args: dict[str, Any], _engine: Any, _cp: Any) -> dict[str, Any]:
     from dana.tools.image_to_3d import generate_3d_from_image
 
@@ -833,16 +821,6 @@ _TOOL_NAME_ALIASES: dict[str, str] = {
     # current, working behavior) into a genuine unrecoverable deadlock. Add
     # add_parts_to_assembly/position_assembly_part/apply_assembly_constraint
     # to _FREECAD_ESSENTIAL_TOOL_IDS FIRST if this alias is ever added.
-    "urdf": "export_assembly_to_urdf",
-    # Full-string literal, NOT a new token — confirmed live twice now
-    # (dana_runtime.log, two independent rover-assembly runs) that the
-    # model's guess for "export this assembly to a URDF file" is this
-    # EXACT string. This is resolved by the first (exact-match) pass in
-    # _sanitize_expected_tool_id, before the token pass ever runs, so it
-    # does NOT reopen the "urdf" token's own deliberate ambiguity above —
-    # a guess that DOESN'T match this exact key still falls through to the
-    # token pass and stays correctly ambiguous/dropped exactly as before.
-    "export_to_urdf": "export_assembly_to_urdf",
 }
 
 
@@ -2695,16 +2673,6 @@ _TOPOLOGY_INPUT_ARG_KEYS: dict[str, tuple[str, ...]] = {
     # edge into the OTHER name's node, making resolve_living_leaf
     # silently redirect a later reference onto it).
     "define_kinematic_joint": ("assembly_name",),
-    # define_kinematic_joint's own "assembly_name" stays here (unlike
-    # child_link/parent_link) because it's always THIS call's own
-    # output_name too (see engine.py's define_kinematic_joint — it
-    # returns name=assembly) — _record_topology_node's self-edge guard
-    # already filters that case out, so it's harmless to redirect
-    # through the generic loop above.
-    "export_assembly_to_urdf": ("assembly_name",),
-    # validate_assembly_collisions is a read-only, whole-assembly audit —
-    # same "assembly_name is also this call's own output name" reasoning as
-    # define_kinematic_joint/export_assembly_to_urdf above.
     "validate_assembly_collisions": ("assembly_name",),
     # generate_assembly_bom is read-only too — same reasoning.
     "generate_assembly_bom": ("assembly_name",),
@@ -3842,7 +3810,7 @@ def _position_before_measurement_check(tool_id: str, session_id: str | None = No
 # on having run the audit ONCE keeps the expensive check to a single call
 # per assembly while still making it structurally unskippable before a
 # bad assembly leaves this pipeline.
-_EXPORT_TOOLS_REQUIRING_PRIOR_COLLISION_CHECK = frozenset({"export_assembly_to_urdf"})
+_EXPORT_TOOLS_REQUIRING_PRIOR_COLLISION_CHECK: frozenset[str] = frozenset()
 # session_id -> set of assembly_names validated at least once this session.
 _COLLISIONS_VALIDATED_BY_SESSION: dict[str, set[str]] = {}
 
@@ -5547,7 +5515,7 @@ def _tool_anchor_assembly_root(args: dict[str, Any], engine: Any, _cp: Any) -> d
 
 
 def _tool_define_kinematic_joint(args: dict[str, Any], engine: Any, _cp: Any) -> dict[str, Any]:
-    from dana.tools.urdf_builder import ROOT_LINK_NAME
+    root_link_name = "base_link"
 
     assembly_name = str(args.get("assembly_name") or "").strip()
     child_link = str(args.get("child_link") or "").strip()
@@ -5555,14 +5523,7 @@ def _tool_define_kinematic_joint(args: dict[str, Any], engine: Any, _cp: Any) ->
         return {"ok": False, "error": "define_kinematic_joint requires assembly_name"}
     if not child_link:
         return {"ok": False, "error": "define_kinematic_joint requires child_link"}
-    parent_link = str(args.get("parent_link") or ROOT_LINK_NAME).strip() or ROOT_LINK_NAME
-    # assembly_name/child_link/parent_link have already been redirected to
-    # their resolve_living_leaf by dispatch_tool_call's
-    # _apply_topology_redirects — same as every other assembly tool's own
-    # name arguments above. parent_link is deliberately NOT validated
-    # against _object_registry() when it's still the synthetic root
-    # (ROOT_LINK_NAME) — that name was never created by any create_freecad_*
-    # tool, it's the export's own synthetic world frame.
+    parent_link = str(args.get("parent_link") or root_link_name).strip() or root_link_name
     if assembly_name not in _object_registry():
         return {
             "ok": False,
@@ -5573,7 +5534,7 @@ def _tool_define_kinematic_joint(args: dict[str, Any], engine: Any, _cp: Any) ->
             "ok": False,
             "error": f"unknown child_link '{child_link}' — create it first with a create_freecad_* tool",
         }
-    if parent_link != ROOT_LINK_NAME and parent_link not in _object_registry():
+    if parent_link != root_link_name and parent_link not in _object_registry():
         return {
             "ok": False,
             "error": f"unknown parent_link '{parent_link}' — create it first with a create_freecad_* tool",
@@ -5664,27 +5625,6 @@ def _tool_validate_assembly_collisions(args: dict[str, Any], engine: Any, _cp: A
         result["collision_free"] = not result.get("has_collisions")
         result.update(_clearance_report(assembly_name, result.get("clearances") or [], min_safe_mm))
     return result
-
-
-def _tool_export_assembly_to_urdf(args: dict[str, Any], engine: Any, _cp: Any) -> dict[str, Any]:
-    assembly_name = str(args.get("assembly_name") or "").strip()
-    if not assembly_name:
-        return {"ok": False, "error": "export_assembly_to_urdf requires assembly_name"}
-    # assembly_name has already been redirected to its resolve_living_leaf
-    # by dispatch_tool_call's _apply_topology_redirects — same as every
-    # other assembly tool's own name argument above.
-    if assembly_name not in _object_registry():
-        return {
-            "ok": False,
-            "error": f"unknown assembly_name '{assembly_name}' — create it first with create_freecad_assembly",
-        }
-    export_directory = args.get("export_directory")
-    density_kg_m3 = args.get("density_kg_m3")
-    return engine.export_assembly_to_urdf(
-        assembly_name,
-        str(export_directory).strip() if export_directory else None,
-        float(density_kg_m3) if density_kg_m3 is not None else None,
-    )
 
 
 def _tool_generate_assembly_bom(args: dict[str, Any], engine: Any, _cp: Any) -> dict[str, Any]:
@@ -5894,7 +5834,6 @@ def _tool_insert_standard_part(args: dict[str, Any], _engine: Any, _cp: Any) -> 
 
 TOOL_HANDLERS: dict[str, Callable[[dict[str, Any], Any, Any], dict[str, Any]]] = {
     "create_freecad_box": _tool_create_box,
-    "generate_urdf_assembly": _tool_generate_urdf_assembly,
     "generate_3d_from_image": _tool_generate_3d_from_image,
     "import_and_solidify_mesh": _tool_import_and_solidify_mesh,
     "query_geometry_properties": _tool_query_geometry_properties,
@@ -5934,7 +5873,6 @@ TOOL_HANDLERS: dict[str, Callable[[dict[str, Any], Any, Any], dict[str, Any]]] =
     "anchor_assembly_root": _tool_anchor_assembly_root,
     "define_kinematic_joint": _tool_define_kinematic_joint,
     "validate_assembly_collisions": _tool_validate_assembly_collisions,
-    "export_assembly_to_urdf": _tool_export_assembly_to_urdf,
     "generate_assembly_bom": _tool_generate_assembly_bom,
     "create_freecad_feature_on_face": _tool_create_freecad_feature_on_face,
     "delete_freecad_object": _tool_delete_freecad_object,
@@ -6386,7 +6324,6 @@ _EXECUTING_MUST_KEEP_TOOL_IDS = frozenset({"search_tool_catalog", "load_specific
 _VALIDATION_TOOL_IDS = _POST_PLAN_TOOL_IDS | {
     "take_canvas_screenshot",
     "export_freecad_model",
-    "export_assembly_to_urdf",
 }
 
 _FREECAD_TOOL_IDS = frozenset(
@@ -6429,7 +6366,6 @@ _FREECAD_TOOL_IDS = frozenset(
         "anchor_assembly_root",
         "define_kinematic_joint",
         "validate_assembly_collisions",
-        "export_assembly_to_urdf",
         "generate_assembly_bom",
         "create_freecad_feature_on_face",
         "batch_pattern_array",
@@ -6439,12 +6375,7 @@ _FREECAD_TOOL_IDS = frozenset(
         "get_active_display",
         "prevent_focus_steal",
         "query_engineering_standard",
-        "generate_urdf_assembly",  # Phase 2 Robotics: assembles create_freecad_*-generated
-        # .stl parts into a kinematic URDF — same "freecad"/"freecad_full" domain as the
-        # CAD primitives it consumes, not a separate "robotics" domain (which would need
-        # its own load_capability/frontend wiring nothing currently activates).
-        "query_geometry_properties",  # Spatial Awareness — the precise-joint-origin
-        # companion to generate_urdf_assembly above; same domain for the same reason.
+        "query_geometry_properties",
         "generate_3d_from_image",  # Image-to-3D via free Hugging Face Spaces
         # (dana.tools.image_to_3d) — its output feeds the same CAD pipeline
         # (inspect/export/assemble) create_freecad_*'s own output does, so
@@ -6556,7 +6487,6 @@ _FREECAD_ESSENTIAL_TOOL_IDS = frozenset(
         "anchor_assembly_root",
         "define_kinematic_joint",
         "validate_assembly_collisions",
-        "export_assembly_to_urdf",
     }
 )
 
@@ -7892,17 +7822,17 @@ expecting a different result; pick a uv_tensor at least ~0.3 away in u \
 or v instead.
 17. FINAL COLLISION AUDIT: once every part in an assembly has been \
 positioned (via apply_assembly_constraint/position_assembly_part) and \
-BEFORE calling `export_assembly_to_urdf`, call \
+BEFORE exporting STEP/STL or manufacturing deliverables, call \
 `validate_assembly_collisions` on that assembly ONCE. uv_tensor's \
 own Geometric Fit Guard and Collision Guard only ever reason about \
 ONE face's 2D footprint — they cannot see a part's geometry punching into \
-a DIFFERENT part of the assembly (e.g. an oversized wheel's axle clipping \
+a DIFFERENT part of the assembly (e.g. an oversized axle clipping \
 through the chassis body it's mounted to). `validate_assembly_collisions` \
 is the one check that catches that, via a REAL solid boolean intersection \
 across every member pair, not a bounding-box guess. If it reports any \
 entry in `collisions`, that pair genuinely interpenetrates — reposition or \
 resize one of the two named parts and re-check before exporting; do NOT \
-export a URDF with unresolved collisions still present. Do not call this \
+export an assembly with unresolved collisions still present. Do not call this \
 after every single positioning call — it is a final gate, not real-time \
 feedback.\
 """
@@ -7969,16 +7899,6 @@ def _build_planner_prompt() -> str:
         "must align with the X-axis, explicitly plan to mate them to the "
         "Left/Right chassis faces (-X/+X), NOT the Front/Back faces "
         "(-Y/+Y).\n"
-        "URDF Tool Mapping: when a task exports an assembly (or the "
-        "kinematic joints defined on one) to a URDF file, its expected_tools "
-        "MUST be `export_assembly_to_urdf`. NEVER assign `export_freecad_model` "
-        "for a URDF-export task — that tool only emits STL/STEP for a "
-        "standalone part and does not know about assemblies or joints at "
-        "all; declaring it for a URDF task lets the FSM auto-complete that "
-        "task the instant an unrelated STEP/STL file is written, well "
-        "before any .urdf file exists (confirmed live: a rover-assembly run "
-        "did exactly this, then had to claw its way back to "
-        "export_assembly_to_urdf through several rejected tool calls).\n"
         "`search_tool_catalog`/`check_plugin_registry` are available if you "
         "need to confirm what's possible before committing to a plan.\n"
         "Only set a task's expected_tools when you're CONFIDENT of the tool's exact snake_case "

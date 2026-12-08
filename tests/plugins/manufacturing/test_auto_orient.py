@@ -78,7 +78,7 @@ class Shop:
         self.calls.append((tool_id, dict(args)))
         if tool_id == "generate_assembly_bom":
             return {"ok": True, "path": "/ws/bom.csv", "materials": ["PLA"], "parts": [{"name": n} for n in self.meshes]}
-        if tool_id in ("validate_assembly_collisions", "export_assembly_to_urdf", "generate_2d_blueprint"):
+        if tool_id in ("validate_assembly_collisions", "generate_2d_blueprint"):
             return {"ok": True, "collisions": [], "path": f"/out/{tool_id}"}
         if tool_id == "check_printability":
             name = args["object_name"]
@@ -102,7 +102,7 @@ class Shop:
         raise AssertionError(f"unexpected tool {tool_id}")
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        for tool_id in ("generate_assembly_bom", "validate_assembly_collisions", "export_assembly_to_urdf",
+        for tool_id in ("generate_assembly_bom", "validate_assembly_collisions",
                         "generate_2d_blueprint", "check_printability", "slice_stl_to_gcode"):
             monkeypatch.setitem(rd.TOOL_HANDLERS, tool_id, self._handler(tool_id))
 
@@ -160,7 +160,6 @@ def test_upright_tee_print_stl_is_rotated_flat_and_nothing_else_moves(shop) -> N
     # The exported STL keeps the modelled pose (40 + 10 mm tall), and no other
     # tool saw anything but the assembly name.
     assert trimesh.load(original, force="mesh").bounds[1][2] == pytest.approx(50.0)
-    assert [args for tool, args in fake.calls if tool == "export_assembly_to_urdf"] == [{"assembly_name": "Kit"}]
     assert payload["auto_oriented"] == ["Tee"] and payload["orientation_hints"] == {}
     assert "Auto-oriented for printing: ['Tee']" in payload["next_step"]
 
@@ -230,7 +229,7 @@ def test_a_failed_rotation_falls_back_to_the_modelled_pose(shop, monkeypatch: py
     engine.detect_freecadcmd() is None,
     reason="real FreeCADCmd not found (PATH or DANA_FREECADCMD_PATH) — this test drives the real engine",
 )
-def test_live_l_bracket_prints_flat_while_the_urdf_keeps_it_upright(
+def test_live_l_bracket_prints_flat_while_source_stl_keeps_it_upright(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from dana.plugins.manufacturing import bom_exporter
@@ -277,9 +276,6 @@ def test_live_l_bracket_prints_flat_while_the_urdf_keeps_it_upright(
     assert sliced == [part["print_stl_path"]]
     printed = trimesh.load(part["print_stl_path"], force="mesh")
     assert printed.bounds[0][2] == pytest.approx(0.0, abs=1e-6) and printed.extents[2] == pytest.approx(10.0, abs=1e-3)
-    # check_printability's own export and the URDF's mesh keep the part upright.
+    # check_printability's own export keeps the part upright.
     assert trimesh.load(part["stl_path"], force="mesh").extents[2] == pytest.approx(40.0, abs=1e-3)
-    urdf = Path(payload["artifacts"]["urdf"])
-    urdf_mesh = trimesh.load(urdf.parent / "meshes" / "Bracket.stl", force="mesh")
-    assert urdf_mesh.extents[2] == pytest.approx(40.0, abs=1e-3)
     assert math.isclose(payload["parts"][0]["applied_orientation"]["height_mm"], 10.0, abs_tol=1e-3)

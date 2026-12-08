@@ -56,8 +56,6 @@ class Recorder:
                 overlap = {"part_a": "Base", "part_b": "Arm", "overlap_volume": 12.0}
                 return {"ok": True, "collisions": [overlap], "has_collisions": True}
             return {"ok": True, "collisions": [], "has_collisions": False}
-        if tool_id == "export_assembly_to_urdf":
-            return {"ok": True, "path": "/out/Kit_urdf/Kit.urdf"}
         if tool_id == "generate_2d_blueprint":
             return {"ok": True, "path": "/out/Kit.pdf"}
         if tool_id == "check_printability":
@@ -88,7 +86,6 @@ class Recorder:
         for tool_id in (
             "generate_assembly_bom",
             "validate_assembly_collisions",
-            "export_assembly_to_urdf",
             "generate_2d_blueprint",
             "check_printability",
             "slice_stl_to_gcode",
@@ -141,7 +138,6 @@ def test_runs_every_stage_in_order_and_stops_before_printing(monkeypatch: pytest
     assert recorder.order == [
         "generate_assembly_bom",
         "validate_assembly_collisions",
-        "export_assembly_to_urdf",
         "generate_2d_blueprint",
         "check_printability:Base",
         "slice_stl_to_gcode:Base.stl",
@@ -150,7 +146,7 @@ def test_runs_every_stage_in_order_and_stops_before_printing(monkeypatch: pytest
     ]
     assert recorder.calls[0][1] == {"assembly_name": "Kit", "material": "PETG"}
     assert result.payload["bom"]["materials"] == ["PETG"]
-    blueprint_args = dict(recorder.calls[3][1])
+    blueprint_args = dict(recorder.calls[2][1])
     title_block = blueprint_args.pop("title_block")
     assert blueprint_args == {
         "object_name": "Kit", "filename": "Kit_blueprint", "scale": "auto", "include_part_sheets": True
@@ -159,11 +155,10 @@ def test_runs_every_stage_in_order_and_stops_before_printing(monkeypatch: pytest
     assert (title_block["title"], title_block["materials"], title_block["total_mass_g"]) == ("Kit", ["PETG"], 12.5)
     assert title_block["total_cost_usd"] == 0.25
     assert [p["name"] for p in title_block["parts"]] == ["Base", "Arm"]
-    assert recorder.calls[5][1]["printer_profile"] == "mk4_default"
+    assert recorder.calls[4][1]["printer_profile"] == "mk4_default"
     payload = result.payload
     assert payload["artifacts"] == {
         "bom_csv": "/ws/exports/Kit_bom.csv",
-        "urdf": "/out/Kit_urdf/Kit.urdf",
         "blueprint_pdf": "/out/Kit.pdf",
         "gcode": ["/ws/prints/Base_sliced.gcode", "/ws/prints/Arm_sliced.gcode"],
     }
@@ -252,16 +247,14 @@ def test_bom_failure_stops_everything(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "BOM failed" in result.message
 
 
-def test_urdf_is_skipped_when_the_collision_check_fails_but_prints_continue(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_prints_continue_when_the_collision_check_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     recorder = Recorder(fail=frozenset({"validate_assembly_collisions"}))
     recorder.install(monkeypatch)
 
     result = _run(assembly_name="Kit")
 
-    assert "export_assembly_to_urdf" not in recorder.order
     assert recorder.order[-1] == "slice_stl_to_gcode:Arm.stl"
     payload = result.payload
-    assert payload["artifacts"]["urdf"] is None
     assert len(payload["ready_to_print"]) == 2
     assert payload["complete"] is False
     assert payload["failed_steps"] == ["validate_assembly_collisions"]

@@ -135,7 +135,7 @@ BODY_TOOLS = frozenset({
 NON_SOLID_TOOLS = frozenset({
     "create_freecad_sketch", "apply_sketch_constraint", "create_freecad_assembly",
     "add_parts_to_assembly", "position_assembly_part", "export_freecad_model",
-    "export_assembly_to_urdf", "generate_2d_blueprint", "query_topology",
+    "generate_2d_blueprint", "query_topology",
     "get_freecad_bounding_box", "check_printability", "generate_assembly_bom",
 })
 
@@ -212,7 +212,7 @@ def solid_count(rec: CadCallRecord) -> int:
 # a joint means several solids are intended.
 ASSEMBLY_TOOLS = frozenset({
     "create_freecad_assembly", "add_parts_to_assembly", "create_assembly_mate", "apply_assembly_constraint",
-    "anchor_assembly_root", "define_kinematic_joint", "generate_urdf_assembly",
+    "anchor_assembly_root", "define_kinematic_joint",
 })
 
 

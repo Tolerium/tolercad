@@ -537,16 +537,6 @@ class RealFreeCADEngine(BaseCADEngine):
 
         return json.loads(engine.validate_assembly_collisions(assembly_name))
 
-    def export_assembly_to_urdf(
-        self,
-        assembly_name: str,
-        export_directory: str | None = None,
-        density_kg_m3: float | None = None,
-    ) -> dict[str, Any]:
-        from dana.plugins.freecad import engine
-
-        return json.loads(engine.export_assembly_to_urdf(assembly_name, export_directory, density_kg_m3))
-
     def generate_assembly_bom(
         self, assembly_name: str, material: str = "PLA", part_materials: dict[str, str] | None = None
     ) -> dict[str, Any]:

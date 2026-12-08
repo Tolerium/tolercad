@@ -75,7 +75,7 @@ What a chat session gives you besides the conversation:
 - **Deliverables bar.** One-click macro (`.py`, with a provenance header listing the editable parameters and how many LLM calls vs. free rebuilds built it), STEP/STL, the 2D blueprint (SVG view, PDF and DXF downloads) and a costed BOM with tip-over stability — none of them cost tokens.
 - **Sessions survive restarts** ([`dana/api/session_state.py`](dana/api/session_state.py)). The plan, object registry, topology, call log and token/cost totals are saved with the chat, and the FreeCAD document is snapshotted with its SHA-256; resuming restores both. Approvals, auto-approve and API keys are never written to disk.
 - **Real-time streaming.** Replies stream token by token; Stop interrupts the model's HTTP stream itself, not just the display.
-- **The hosted demo checks parts too** ([`dana/platform/mock.py`](dana/platform/mock.py)). Without FreeCAD (the Hugging Face Space, Linux CI) the trimesh mock engine still answers `query_topology` (faces, edges, bounding box, volume), `check_printability` (the same report and bed settings as on FreeCAD) and `validate_assembly_collisions` (exact mesh overlap and clearance via manifold3d), builds real pipe and helix sweeps, exports assemblies to URDF, draws dimensioned 2D blueprints (PDF, SVG and DXF, projected from the mesh with silhouettes and dashed hidden lines) and exports STEP as a faceted B-rep that FreeCAD reads back as the same solid. Only per-part drawing sheets still need FreeCAD.
+- **The hosted demo checks parts too** ([`dana/platform/mock.py`](dana/platform/mock.py)). Without FreeCAD (the Hugging Face Space, Linux CI) the trimesh mock engine still answers `query_topology` (faces, edges, bounding box, volume), `check_printability` (the same report and bed settings as on FreeCAD) and `validate_assembly_collisions` (exact mesh overlap and clearance via manifold3d), builds real pipe and helix sweeps, draws dimensioned 2D blueprints (PDF, SVG and DXF, projected from the mesh with silhouettes and dashed hidden lines) and exports STEP as a faceted B-rep that FreeCAD reads back as the same solid. Only per-part drawing sheets still need FreeCAD.
 - **Deleting a chat deletes its files.** Its document, meshes, exports, BOMs and print checks go with it.
 
 ## 3. CI/CD with a blocking test pipeline
@@ -123,7 +123,7 @@ What a chat session gives you besides the conversation:
                                              ▼
                           FreeCAD plugin (dana/plugins/freecad/)
                           Universal IR → FreeCADCmd (headless)
-                          → .FCStd session doc · STEP/STL/URDF · .py macro
+                          → .FCStd session doc · STEP/STL/3MF/G-code · .py macro
 ```
 
 ## Run it locally

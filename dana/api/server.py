@@ -679,22 +679,6 @@ def get_mesh_obj(token: str) -> FileResponse:
     return FileResponse(path, media_type="model/obj", filename=f"{token}.obj")
 
 
-@app.get("/api/mesh/{token}.urdf")
-def get_urdf(token: str) -> FileResponse:
-    """Same opaque-token registry/route shape as ``get_mesh`` above, one
-    extension over — reused so ``tool_result.mesh_url`` stays the single
-    field Viewer3D watches regardless of whether a turn produced a plain
-    mesh or a full URDF assembly; the frontend picks the loader by the
-    URL's own file extension (see Viewer3D.tsx).
-    """
-    path = _MESH_REGISTRY.get(token)
-    if path is None or not path.is_file():
-        from fastapi import HTTPException
-
-        raise HTTPException(status_code=404, detail="urdf not found")
-    return FileResponse(path, media_type="application/xml", filename=f"{token}.urdf")
-
-
 # Tools whose successful result is a solid FreeCAD/mock CAD document that
 # should be tessellated and pushed to the 3D viewer as an STL mesh — kept
 # as one constant since dag-node coloring and mesh export both key off it.
@@ -1387,7 +1371,7 @@ def _loose_solids_text(solids: list[dict[str, Any]]) -> str:
 def _node_type_for(tool_id: str) -> str:
     if tool_id in ("execute_vision_analysis", "take_canvas_screenshot"):
         return "vision"
-    if tool_id in _CAD_CREATE_TOOLS or tool_id == "generate_urdf_assembly":
+    if tool_id in _CAD_CREATE_TOOLS:
         return "tool"
     return "agent"
 
@@ -2269,19 +2253,6 @@ async def _execute_and_continue(
                 source="exported",
                 session_id=session["session_id"],
             )
-    elif result.ok and call.tool_id == "generate_urdf_assembly":
-        # The .urdf IS the artifact here (unlike _CAD_CREATE_TOOLS, there's
-        # no separate FreeCAD document to tessellate) — register it and
-        # push it straight to the live viewer the same way, reusing the
-        # mesh_url field/get_urdf route above; Viewer3D picks URDFLoader vs
-        # STLLoader off the URL's own file extension.
-        path = result.payload.get("path")
-        if isinstance(path, str) and path:
-            artifacts_registry.register_artifact(
-                path, format="urdf", source="generated", session_id=session["session_id"]
-            )
-            token = _register_mesh(path)
-            mesh_url = f"/api/mesh/{token}.urdf"
     elif result.ok and call.tool_id == "execute_freecad_script":
         # Not in _CAD_CREATE_TOOLS: unlike those tools' payload["path"] (a
         # .FCStd document that still needs export_mesh_stl to tessellate

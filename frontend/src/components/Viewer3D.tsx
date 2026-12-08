@@ -4,38 +4,15 @@ import { Grid, OrbitControls } from "@react-three/drei";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import URDFLoader, { type URDFRobot } from "urdf-loader";
 import * as THREE from "three";
 import type { CameraTarget, CanvasSelection } from "../lib/useChatSocket";
-import { apiFetch, IS_GRADIO_MODE, resolveApiUrl } from "../lib/apiBase";
-import { fetchGradioArtifacts } from "../lib/gradioChatClient";
 import "./Viewer3D.css";
-
-// Extension-Not-At-The-End fix: both patterns used to anchor the extension
-// to the very END of the string (`(?:[?#].*)?$`) — correct for the live
-// `/api/mesh/{token}.glb` push, but WRONG for MeshHistoryPicker's artifact
-// download URL, `/api/cad/artifacts/{filename}/download?session_id=...`
-// (dana/api/cad.py) — there the extension sits in the MIDDLE of the path,
-// as part of `{filename}`, followed by `/download` and a query string, not
-// at the end. Every artifact selected from history therefore matched
-// NEITHER isUrdfUrl NOR isGlbUrl, fell through to the StlMesh branch below,
-// and had its real GLB bytes fed to STLLoader — reading FreeCAD's own
-// binary GLB header as if it were a binary STL triangle count produces
-// exactly the "Invalid typed array length: <garbage>" crash this was
-// chasing. Now matches the extension followed by `/`, `?`, `#`, OR end of
-// string, so it's recognized whether it's the last thing in the URL or
-// just the last thing in ITS OWN path segment.
-function isUrdfUrl(url: string): boolean {
-  return /\.urdf(?:[/?#]|$)/i.test(url);
-}
 
 // GLTF Binary — the live-preview bandwidth format switch (dana.plugins.
 // freecad.engine.export_mesh_stl / dana.platform.mock now write .glb, not
-// .stl, for every CAD tool call's viewport preview — see that function's
-// own docstring). Checked separately from isUrdfUrl above so an OLDER
-// .stl mesh_url (an already-generated session/history artifact, or
-// export_model's own unrelated "download as STL" file) still renders via
-// StlMesh below exactly as before — nothing about that path changed.
+// .stl, for every CAD tool call's viewport preview). Matches the extension
+// followed by `/`, `?`, `#`, OR end of string so artifact download URLs
+// (`/api/cad/artifacts/{filename}/download?session_id=...`) are recognized too.
 function isGlbUrl(url: string): boolean {
   return /\.(?:glb|gltf)(?:[/?#]|$)/i.test(url);
 }
@@ -85,131 +62,6 @@ function smoothShaded(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   merged.computeVertexNormals();
   geometry.dispose();
   return merged;
-}
-
-const _SPACE_URL = import.meta.env.VITE_HF_SPACE_URL as string;
-
-// The live, fetchable URL for one previously-generated artifact — same
-// {filename, url} shape in both transports, just sourced differently below.
-type MeshArtifact = { filename: string; url: string };
-
-// A URDF's <mesh filename="..."> can arrive as a bare filename, a
-// "package://robot/meshes/wheel.stl" ROS path, or any other relative form
-// dana/tools/urdf_builder.py (or a future non-Dana source) chooses to write
-// — never a real, directly-fetchable URL: this project's meshes are served
-// from HF Spaces/Vercel-hosted artifact storage, whose URLs are opaque and
-// unrelated to whatever path string ended up in the XML. Rather than trust
-// URDFLoader's own resolvePath (which just concatenates its `workingPath`
-// onto the raw string — meaningless here, there's no real directory of
-// sibling files at the URDF's own URL), this strips to the bare basename
-// and looks it up directly against the CURRENT workspace artifacts list —
-// the same list CadToolbar's Export dropdown already renders — matching by
-// filename (Gradio's own `orig_name`, normalized into `.filename` below by
-// fetchMeshArtifacts) to find that artifact's real, live `.url`.
-function loadUrdfMesh(
-  path: string,
-  manager: THREE.LoadingManager,
-  onLoad: (obj: THREE.Object3D | null, err?: Error) => void,
-  artifacts: MeshArtifact[]
-) {
-  const filename = path.split(/[\\/]/).pop() || path;
-  const artifact = artifacts.find((a) => a.filename === filename);
-  if (!artifact) {
-    console.warn(`[Viewer3D] no matching workspace artifact found for URDF mesh reference: ${filename}`);
-    onLoad(null);
-    return;
-  }
-  new STLLoader(manager).load(
-    artifact.url,
-    (geometry) => {
-      const material = new THREE.MeshStandardMaterial({ color: "#4f8ff7", metalness: 0.15, roughness: 0.55 });
-      onLoad(new THREE.Mesh(smoothShaded(geometry), material));
-    },
-    undefined,
-    () => onLoad(null, new Error(`failed to load URDF mesh: ${filename} (${artifact.url})`))
-  );
-}
-
-// Mirrors CadToolbar's own refreshArtifacts — same two data sources (no
-// shared cache between the two components; each fetches its own copy, the
-// existing convention this codebase already follows for
-// CadToolbar/WorkspacePlugin's Gradio artifact lists), normalized to one
-// {filename, url} shape so loadUrdfMesh above never has to branch on
-// transport. Gradio mode has no REST API at all (see apiBase.ts) — its
-// artifacts already carry a real, live, cross-origin-fetchable `.url`
-// (app.py FileData-ifies every registered path). REST mode's artifacts have
-// no `.url` of their own, so one is built from the same
-// /api/cad/artifacts/{filename}/download route CadToolbar's download()
-// falls back to.
-async function fetchMeshArtifacts(): Promise<MeshArtifact[]> {
-  if (IS_GRADIO_MODE) {
-    try {
-      const files = await fetchGradioArtifacts(_SPACE_URL);
-      return files.map((f) => ({ filename: f.filename, url: f.url }));
-    } catch (err) {
-      console.warn("[Viewer3D] fetchGradioArtifacts failed while resolving URDF meshes:", err);
-      return [];
-    }
-  }
-  try {
-    const res = await apiFetch("/api/cad/artifacts");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const list: { filename: string }[] = Array.isArray(data.artifacts) ? data.artifacts : [];
-    return list.map((a) => ({
-      filename: a.filename,
-      url: resolveApiUrl(`/api/cad/artifacts/${encodeURIComponent(a.filename)}/download`),
-    }));
-  } catch (err) {
-    console.warn("[Viewer3D] fetching /api/cad/artifacts failed while resolving URDF meshes:", err);
-    return [];
-  }
-}
-
-// URDFLoader has no shared r3f `useLoader` cache to clear (unlike StlMesh
-// below) — robots are instantiated directly in a plain useEffect (see
-// Viewer3D's urdfRobot state), so this traversal is the ONLY teardown path
-// for their geometry/material GPU buffers. Needed because <primitive>
-// swaps (a new meshUrl replacing an old URDF while the Canvas itself stays
-// mounted) don't go through react-three-fiber's own unmount-disposal walk
-// the same way a whole-Canvas teardown does — this is exactly the WebGL
-// context leak class this project fixed once before (see the lifecycle
-// notes on the Viewer3D component itself).
-function disposeUrdfRobot(robot: THREE.Object3D) {
-  robot.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    if (mesh.geometry) mesh.geometry.dispose();
-    const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
-    if (material) (Array.isArray(material) ? material : [material]).forEach((m) => m.dispose());
-  });
-}
-
-type JointSliderDef = { name: string; type: "revolute" | "continuous"; lower: number; upper: number };
-
-// Only revolute/continuous joints are actuatable (fixed/prismatic/planar/
-// floating are either rigid or have no single-scalar slider representation
-// worth building yet) — the same movable-joint set dana/tools/urdf_builder.py
-// tallies as movable_joint_count.
-function jointSlidersFor(robot: URDFRobot): JointSliderDef[] {
-  return Object.entries(robot.joints)
-    .filter(([, joint]) => joint.jointType === "revolute" || joint.jointType === "continuous")
-    .map(([name, joint]) => {
-      const hasRealLimit =
-        joint.jointType === "revolute" &&
-        Number.isFinite(joint.limit?.lower) &&
-        Number.isFinite(joint.limit?.upper) &&
-        joint.limit.upper > joint.limit.lower;
-      return {
-        name,
-        type: joint.jointType as "revolute" | "continuous",
-        // "continuous" has no URDF-mandated limit (it rotates freely) — a
-        // slider still needs finite bounds, so it gets the same +/-pi
-        // default a revolute joint with a malformed/missing <limit> falls
-        // back to.
-        lower: hasRealLimit ? joint.limit.lower : -Math.PI,
-        upper: hasRealLimit ? joint.limit.upper : Math.PI,
-      };
-    });
 }
 
 function StlMesh({ url, onSelect }: { url: string; onSelect: (selection: CanvasSelection) => void }) {
@@ -537,7 +389,6 @@ export function Viewer3D({ meshUrl, cameraTarget, onSelect }: Props) {
     };
   }, []);
 
-  const isUrdf = !!meshUrl && isUrdfUrl(meshUrl);
   const isGlb = !!meshUrl && isGlbUrl(meshUrl);
 
   // Assembly part-visibility toggle — GlbMesh reports its scene's named
@@ -560,81 +411,6 @@ export function Viewer3D({ meshUrl, cameraTarget, onSelect }: Props) {
       })
     );
   }, []);
-
-  const [urdfRobot, setUrdfRobot] = useState<URDFRobot | null>(null);
-  const [jointDefs, setJointDefs] = useState<JointSliderDef[]>([]);
-  const [jointValues, setJointValues] = useState<Record<string, number>>({});
-
-  // Parses a fresh URDF whenever meshUrl points at one, and always tears
-  // down whatever robot this effect previously built — on a new URL, on
-  // unmount, and even if meshUrl flips to null or to a plain .stl mid-load
-  // (the `cancelled` flag stops a late load() callback from installing a
-  // robot for a URL that's no longer current).
-  useEffect(() => {
-    if (!isUrdf || !meshUrl) {
-      setUrdfRobot((current) => {
-        if (current) disposeUrdfRobot(current);
-        return null;
-      });
-      setJointDefs([]);
-      setJointValues({});
-      return;
-    }
-
-    let cancelled = false;
-    // Resolved BEFORE loader.load() starts (not raced against it) — every
-    // mesh reference inside the URDF needs this list already in hand the
-    // moment URDFLoader's parser reaches it, since loadUrdfMesh's lookup is
-    // synchronous from its own caller's perspective (it has no way to tell
-    // URDFLoader "wait, let me go fetch something first").
-    fetchMeshArtifacts().then((artifacts) => {
-      if (cancelled) return;
-      const loader = new URDFLoader();
-      // urdf-loader's own MeshLoadDoneFunc type demands a non-null
-      // Object3D; loadUrdfMesh's `null` (no matching artifact/load failure)
-      // becomes a harmless empty placeholder here instead — same as what
-      // reaches it on any other load error, and URDFLoader's own parser
-      // already guards with `else if (obj)` before adding it to the scene.
-      loader.loadMeshCb = (meshPath, manager, onComplete) =>
-        loadUrdfMesh(meshPath, manager, (obj, err) => onComplete(obj ?? new THREE.Object3D(), err), artifacts);
-      loader.load(
-        meshUrl,
-        (robot) => {
-          if (cancelled) {
-            disposeUrdfRobot(robot);
-            return;
-          }
-          const sliders = jointSlidersFor(robot);
-          setUrdfRobot((current) => {
-            if (current) disposeUrdfRobot(current);
-            return robot;
-          });
-          setJointDefs(sliders);
-          setJointValues(Object.fromEntries(sliders.map((s) => [s.name, 0])));
-        },
-        undefined,
-        (err) => console.error("[Viewer3D] failed to load URDF assembly:", err)
-      );
-    });
-
-    return () => {
-      cancelled = true;
-      setUrdfRobot((current) => {
-        if (current) disposeUrdfRobot(current);
-        return null;
-      });
-      setJointDefs([]);
-      setJointValues({});
-    };
-  }, [meshUrl, isUrdf]);
-
-  const handleJointChange = useCallback(
-    (name: string, value: number) => {
-      urdfRobot?.setJointValue(name, value);
-      setJointValues((prev) => ({ ...prev, [name]: value }));
-    },
-    [urdfRobot]
-  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -692,7 +468,7 @@ export function Viewer3D({ meshUrl, cameraTarget, onSelect }: Props) {
         <OrbitControls makeDefault />
         <CameraRig cameraTarget={cameraTarget} />
         <Suspense fallback={null}>
-          {meshUrl && !isUrdf && !isGlb && !contextLost && !meshError && (
+          {meshUrl && !isGlb && !contextLost && !meshError && (
             <MeshErrorBoundary key={meshUrl} onError={(err) => setMeshError(err.message)}>
               <StlMesh key={meshUrl} url={meshUrl} onSelect={onSelect} />
             </MeshErrorBoundary>
@@ -703,9 +479,6 @@ export function Viewer3D({ meshUrl, cameraTarget, onSelect }: Props) {
             </MeshErrorBoundary>
           )}
         </Suspense>
-        {urdfRobot && !contextLost && (
-          <primitive key={urdfRobot.uuid} object={urdfRobot} rotation={[-Math.PI / 2, 0, 0]} />
-        )}
       </Canvas>
       {contextLost && <div className="viewer3d__placeholder">Recovering 3D view…</div>}
       {!contextLost && meshError && (
@@ -713,27 +486,6 @@ export function Viewer3D({ meshUrl, cameraTarget, onSelect }: Props) {
       )}
       {!contextLost && !meshError && !meshUrl && (
         <div className="viewer3d__placeholder">No geometry yet — ask TolerCAD to build something.</div>
-      )}
-      {!contextLost && jointDefs.length > 0 && (
-        <div className="viewer3d__joint-panel">
-          <div className="viewer3d__joint-panel-title">Joints</div>
-          {jointDefs.map((joint) => (
-            <label key={joint.name} className="viewer3d__joint-row">
-              <span className="viewer3d__joint-name" title={joint.name}>
-                {joint.name}
-              </span>
-              <input
-                type="range"
-                min={joint.lower}
-                max={joint.upper}
-                step={(joint.upper - joint.lower) / 200 || 0.01}
-                value={jointValues[joint.name] ?? 0}
-                onChange={(event) => handleJointChange(joint.name, parseFloat(event.target.value))}
-              />
-              <span className="viewer3d__joint-value">{(jointValues[joint.name] ?? 0).toFixed(2)}</span>
-            </label>
-          ))}
-        </div>
       )}
       {!contextLost && isGlb && glbParts.length > 1 && (
         <div className="viewer3d__joint-panel">

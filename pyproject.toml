@@ -52,7 +52,8 @@ min_confidence = 60
 ignore_decorators = ["@app.*", "@router.*", "@field_validator", "@model_validator"]
 # Plugin tool functions, called only by name from their manifest.json.
 # model_config: read by pydantic from a BaseModel subclass, never by name.
-ignore_names = ["run_full_manufacturing_pipeline", "model_config"]
+# timestamp: CadCallRecord dataclass field serialized via dataclasses.asdict().
+ignore_names = ["run_full_manufacturing_pipeline", "model_config", "timestamp"]
 
 
 [tool.mypy]

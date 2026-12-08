@@ -47,7 +47,7 @@ _AGENT_EXPORT_DIR = AGENT_WORKSPACE_DIR / "exports"
 # .csv: BOM; .py/.fcmacro: the session's replayable FreeCAD macro; .3mf/.gcode:
 # dana.api.manufacturing's packed plates and confirmed G-code.
 _ARTIFACT_EXTENSIONS = frozenset(
-    {".step", ".stp", ".stl", ".fcstd", ".urdf", ".glb", ".obj", ".svg", ".pdf", ".dxf", ".csv", ".py", ".fcmacro",
+    {".step", ".stp", ".stl", ".fcstd", ".glb", ".obj", ".svg", ".pdf", ".dxf", ".csv", ".py", ".fcmacro",
      ".3mf", ".gcode"}
 )
 
@@ -94,7 +94,6 @@ _MEDIA_TYPES = {
     ".stp": "model/step",
     ".stl": "model/stl",
     ".fcstd": "application/octet-stream",
-    ".urdf": "application/xml",
     # generate_3d_from_image's own output formats (dana.tools.image_to_3d).
     ".glb": "model/gltf-binary",
     ".obj": "model/obj",

@@ -651,29 +651,6 @@ class BaseCADEngine(ABC):
         ``checked_members`` alongside it."""
 
     @abstractmethod
-    def export_assembly_to_urdf(
-        self,
-        assembly_name: str,
-        export_directory: str | None = None,
-        density_kg_m3: float | None = None,
-    ) -> dict[str, Any]:
-        """Export ``assembly_name`` (a real ``create_assembly`` container)
-        into a ``.urdf`` robot description — each member becomes a link
-        (its own ``.stl`` under ``meshes/``, reused as both ``<visual>``
-        and ``<collision>``) jointed onto whatever parent a prior
-        ``define_kinematic_joint`` call declared for it (or the synthetic
-        ``base_link`` root by default, for a flat "star" topology, same as
-        before ``define_kinematic_joint`` existed), at that member's real
-        Placement RELATIVE TO THAT PARENT, and carries a real
-        ``<inertial>`` block (mass/center-of-mass/inertia tensor from that
-        member's own Shape volume times ``density_kg_m3``) — see
-        ``dana.plugins.freecad.engine.export_assembly_to_urdf``'s own
-        docstring. ``export_directory`` defaults to a
-        ``<assembly_name>_urdf`` folder under this session's own output
-        directory. ``density_kg_m3`` defaults to aluminum (see that same
-        docstring)."""
-
-    @abstractmethod
     def generate_assembly_bom(
         self, assembly_name: str, material: str = "PLA", part_materials: dict[str, str] | None = None
     ) -> dict[str, Any]:

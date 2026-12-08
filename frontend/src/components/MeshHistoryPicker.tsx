@@ -12,7 +12,7 @@ import "./MeshHistoryPicker.css";
 // (export_freecad_model's STEP sibling, a still-.obj generate_3d_from_image
 // result) — excluded here so every entry in this list is guaranteed to
 // actually show something when clicked.
-const _VIEWABLE_FORMATS = new Set(["stl", "glb", "gltf", "urdf"]);
+const _VIEWABLE_FORMATS = new Set(["stl", "glb", "gltf"]);
 
 type Props = {
   artifacts: CadArtifact[];

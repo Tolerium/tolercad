@@ -144,7 +144,6 @@ _MASTER_PROMPT = (
 # instead of being silently waved through.
 _CI_PREAPPROVED_TOOLS: frozenset[str] = frozenset(
     {
-        "generate_urdf_assembly",
         "export_freecad_model",
         "create_assembly_mate",
         "generate_3d_from_image",
@@ -166,16 +165,6 @@ _CI_PREAPPROVED_TOOLS: frozenset[str] = frozenset(
         # a locked reference frame.
         "position_assembly_part",
         "define_kinematic_joint",
-        # export_assembly_to_urdf is the assembly-aware URDF exporter (takes
-        # assembly_name directly, reads back define_kinematic_joint's own
-        # DanaKinematicJoints property) -- distinct from generate_urdf_assembly
-        # above (a lower-level, hand-specified links/joints builder). A rover
-        # scenario that already went through create_freecad_assembly +
-        # define_kinematic_joint calls this one, not generate_urdf_assembly --
-        # omitting it here was a real gap (confirmed live: a full 4-wheel rover
-        # run reached this exact HITL suspension one step from actually
-        # exercising the URDF/ROS2 export path this harness exists to cover).
-        "export_assembly_to_urdf",
     }
 )
 
