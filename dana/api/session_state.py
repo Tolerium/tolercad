@@ -224,12 +224,12 @@ def _sync_document(sid: str, recorded: dict[str, Any] | None) -> str | None:
     names = freecad_engine.list_document_objects(live)
     if names is None:
         return (
-            "This session's FreeCAD document changed outside Dana and could not be inspected; "
+            "This session's FreeCAD document changed outside TolerCAD and could not be inspected; "
             "object names from before the restart may be stale."
         )
     dropped = react_dispatch.prune_session_objects(sid, names, str(live))
     return (
-        "This session's FreeCAD document changed outside Dana; its object list was resynced from the document"
+        "This session's FreeCAD document changed outside TolerCAD; its object list was resynced from the document"
         + (f" (no longer present: {', '.join(dropped)})." if dropped else ".")
     )
 

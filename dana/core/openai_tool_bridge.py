@@ -35,7 +35,7 @@ from dana.core.tool_json_repair import repair_json_inline_arithmetic
 # a bot signature. Every external-cloud-API request in this module sends
 # this explicitly; local Ollama calls (never behind Cloudflare) don't need
 # it, but sending it there too is harmless.
-_USER_AGENT = "Dana-Agent/1.0 (+https://github.com/; Python urllib)"
+_USER_AGENT = "TolerCAD-Agent/1.0 (+https://github.com/; Python urllib)"
 
 # Client-side TPM 429 throttle-and-retry (sleeping out Groq's own
 # retry-after hint, e.g. "Please try again in 19.0725s") used to live here.

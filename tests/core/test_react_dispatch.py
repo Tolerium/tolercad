@@ -2248,13 +2248,13 @@ def test_build_system_prompt_with_no_plugins_active_omits_engineering_rules() ->
     prompt = rd.build_system_prompt(None, active_plugins=frozenset())
     assert "Engineering Rules" not in prompt
     assert "CAD co-pilot for FreeCAD" not in prompt
-    assert "general-purpose AI desktop assistant" in prompt
+    assert "You are TolerCAD, a local-first mechanical CAD and FDM manufacturing assistant" in prompt
 
 
 def test_build_system_prompt_with_freecad_active_includes_engineering_rules() -> None:
     prompt = rd.build_system_prompt(None, active_plugins=frozenset({"freecad"}))
     assert "## Engineering Rules" in prompt
-    assert "CAD co-pilot for FreeCAD" in prompt
+    assert "You are TolerCAD, a professional mechanical engineering CAD co-pilot for FreeCAD" in prompt
 
 
 def test_build_system_prompt_default_matches_freecad_active_exactly() -> None:

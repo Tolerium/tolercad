@@ -1,6 +1,6 @@
 # Demo script: prompt → FreeCAD bracket → free rebuild → standalone macro (2:00)
 
-A shot list for a two-minute screen recording of the Dānā desktop app. It shows one bracket-generation prompt, the agent driving FreeCAD, a dimension changed and rebuilt for 0 tokens in the Parameters tab, and the one-click macro from the Deliverables bar rebuilding the part in stock FreeCAD.
+A shot list for a two-minute screen recording of the TolerCAD desktop app. It shows one bracket-generation prompt, the agent driving FreeCAD, a dimension changed and rebuilt for 0 tokens in the Parameters tab, and the one-click macro from the Deliverables bar rebuilding the part in stock FreeCAD.
 
 ---
 
@@ -42,7 +42,7 @@ A shot list for a two-minute screen recording of the Dānā desktop app. It show
 
 | Time | On screen | Narration (suggested) |
 |---|---|---|
-| **0:00–0:10** | The app with the CAD plugin open: chat, empty viewport, Inspector dock (Plan · Topology · Parameters · Terminal), Deliverables bar. | "Dānā is an agent that designs parts in FreeCAD. Model routing is deterministic: a config file sets which model handles which kind of turn." |
+| **0:00–0:10** | The app with the CAD plugin open: chat, empty viewport, Inspector dock (Plan · Topology · Parameters · Terminal), Deliverables bar. | "TolerCAD is an agent that designs parts in FreeCAD. Model routing is deterministic: a config file sets which model handles which kind of turn." |
 | **0:10–0:20** | Paste the prompt into the chat and send. | "One plain-English request: an L-bracket with a base, an upright, two bolt holes, and a drawing." |
 | **0:20–0:55** | The reply streams; the **Plan** tab fills and ticks off tasks; the viewport and the FreeCAD window update as `create_freecad_box`, `perform_freecad_boolean`, `get_freecad_bounding_box`, … run. | "It plans first, then builds step by step, and measures the real geometry before placing the next feature. Every boolean is a typed tool call, not free-form code." |
 | **0:55–1:05** | The final answer, then the cost bar: model, tokens, cost. | "The whole build cost this many tokens." |

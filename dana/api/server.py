@@ -404,7 +404,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 _log = logging.getLogger(__name__)
 
-app = FastAPI(title="Dana API", lifespan=_lifespan)
+app = FastAPI(title="TolerCAD API", lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -2525,7 +2525,7 @@ async def _finish_turn(websocket: WebSocket, session: dict[str, Any], messages: 
     event = {"type": "assistant_message", "content": content}
     await websocket.send_json(event)
     _log_terminal_event(session, event)
-    conversation_logger.log_conversation("Dana", content)
+    conversation_logger.log_conversation("TolerCAD", content)
     user_text = _first_user_text(messages)
     if user_text:
         _persist_turn(session, user_text, content)
@@ -3074,7 +3074,7 @@ async def _run_react_loop(
     args_repr = repr(call.arguments)
     if len(args_repr) > 300:
         args_repr = f"{args_repr[:300]}...<{len(args_repr)} chars total>"
-    conversation_logger.log_conversation("Dana", f"[tool_call] {call.tool_id}", extra=f"arguments={args_repr}")
+    conversation_logger.log_conversation("TolerCAD", f"[tool_call] {call.tool_id}", extra=f"arguments={args_repr}")
     assistant_message, tool_call_id = build_assistant_tool_call_message(call)
     messages.append(assistant_message)
 

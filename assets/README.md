@@ -1,4 +1,4 @@
-# Dānā brand assets (SSoT)
+# TolerCAD brand assets (SSoT)
 
 Canonical desktop / tray / EXE icon files live here:
 

@@ -195,7 +195,7 @@
     {
       "id": "check_plugin_registry",
       "read_only": true,
-      "description_en": "List which Dana plugins and their tools are currently active.",
+      "description_en": "List which plugins and their tools are currently active.",
       "parameters": []
     },
     {
@@ -1959,7 +1959,7 @@
     {
       "id": "list_directory",
       "read_only": true,
-      "description_en": "Lists the files and subdirectories directly inside a path in Dana's sandboxed agent workspace, or inside a directory the user has explicitly mounted (see the 'Mounted External Directories' section of the system prompt, if present). Requires the 'os_tools' capability domain to be loaded first via load_capability. A relative path is resolved against the sandbox root ('.' for the root itself); an absolute path is only permitted if it falls under a currently-mounted directory — never invent or guess one. Read-only.",
+      "description_en": "Lists the files and subdirectories directly inside a path in the sandboxed agent workspace, or inside a directory the user has explicitly mounted (see the 'Mounted External Directories' section of the system prompt, if present). Requires the 'os_tools' capability domain to be loaded first via load_capability. A relative path is resolved against the sandbox root ('.' for the root itself); an absolute path is only permitted if it falls under a currently-mounted directory — never invent or guess one. Read-only.",
       "parameters": [
         {
           "name": "path",
@@ -1972,7 +1972,7 @@
     {
       "id": "read_file",
       "read_only": true,
-      "description_en": "Reads the text content of a file in Dana's sandboxed agent workspace, or in a directory the user has explicitly mounted. Requires the 'os_tools' capability domain to be loaded first via load_capability. Same sandbox/mount restrictions as list_directory. Read-only.",
+      "description_en": "Reads the text content of a file in the sandboxed agent workspace, or in a directory the user has explicitly mounted. Requires the 'os_tools' capability domain to be loaded first via load_capability. Same sandbox/mount restrictions as list_directory. Read-only.",
       "parameters": [
         {
           "name": "path",
@@ -1984,7 +1984,7 @@
     },
     {
       "id": "write_file",
-      "description_en": "Writes text content to a file in Dana's sandboxed agent workspace, or in a directory the user has explicitly mounted, creating parent directories as needed. Requires the 'os_tools' capability domain to be loaded first via load_capability. Same sandbox/mount restrictions as list_directory. Use this only for a NEW file, or when you genuinely intend to replace an existing file's ENTIRE content — if the file already exists and you only need to change part of it, use edit_file instead so you don't have to reproduce (and risk truncating) the rest of the file. This is a MUTATING action — the user must explicitly approve it before it runs.",
+      "description_en": "Writes text content to a file in the sandboxed agent workspace, or in a directory the user has explicitly mounted, creating parent directories as needed. Requires the 'os_tools' capability domain to be loaded first via load_capability. Same sandbox/mount restrictions as list_directory. Use this only for a NEW file, or when you genuinely intend to replace an existing file's ENTIRE content — if the file already exists and you only need to change part of it, use edit_file instead so you don't have to reproduce (and risk truncating) the rest of the file. This is a MUTATING action — the user must explicitly approve it before it runs.",
       "parameters": [
         {
           "name": "path",
@@ -2002,7 +2002,7 @@
     },
     {
       "id": "edit_file",
-      "description_en": "Performs a surgical search-and-replace edit on an EXISTING file in Dana's sandboxed agent workspace, or in a directory the user has explicitly mounted — ALWAYS prefer this over write_file when the file already exists and you only need to change part of it, instead of regenerating and rewriting its entire content (which wastes tokens and risks a truncated/\"...\" output silently destroying the rest of the file). search_block must be an EXACT, verbatim copy of the original text you are replacing — matching whitespace, indentation, and line breaks exactly, character for character — and must occur exactly ONCE in the file's current content. If it occurs zero times (your copy of the text doesn't match what's actually on disk) or more than once (the target location is ambiguous), the edit is rejected with an error instead of guessing — re-read the file and retry with a more unique search_block. Requires the 'os_tools' capability domain to be loaded first via load_capability. Same sandbox/mount restrictions as list_directory. This is a MUTATING action — the user must explicitly approve it before it runs.",
+      "description_en": "Performs a surgical search-and-replace edit on an EXISTING file in the sandboxed agent workspace, or in a directory the user has explicitly mounted — ALWAYS prefer this over write_file when the file already exists and you only need to change part of it, instead of regenerating and rewriting its entire content (which wastes tokens and risks a truncated/\"...\" output silently destroying the rest of the file). search_block must be an EXACT, verbatim copy of the original text you are replacing — matching whitespace, indentation, and line breaks exactly, character for character — and must occur exactly ONCE in the file's current content. If it occurs zero times (your copy of the text doesn't match what's actually on disk) or more than once (the target location is ambiguous), the edit is rejected with an error instead of guessing — re-read the file and retry with a more unique search_block. Requires the 'os_tools' capability domain to be loaded first via load_capability. Same sandbox/mount restrictions as list_directory. This is a MUTATING action — the user must explicitly approve it before it runs.",
       "parameters": [
         {
           "name": "path",
@@ -2027,7 +2027,7 @@
     {
       "id": "search_files",
       "read_only": true,
-      "description_en": "Recursively searches every text file under a directory in Dana's sandboxed agent workspace, or in a directory the user has explicitly mounted, for a case-insensitive substring match (like grep) — use this FIRST to locate which file(s) contain a variable, function, class, or text string in a large project, instead of guessing paths with list_directory or reading files one by one. Especially useful right before edit_file: find the exact file and confirm the surrounding text before writing a search_block. Skips hidden directories (.git, .venv, ...) and common dependency/build folders (node_modules, __pycache__, venv); binary/non-UTF-8 files are silently skipped rather than erroring. Returns at most 50 matches — if the result is truncated, narrow the query rather than assume you've seen every occurrence. Requires the 'os_tools' capability domain to be loaded first via load_capability. Read-only — dispatches immediately, no approval needed.",
+      "description_en": "Recursively searches every text file under a directory in the sandboxed agent workspace, or in a directory the user has explicitly mounted, for a case-insensitive substring match (like grep) — use this FIRST to locate which file(s) contain a variable, function, class, or text string in a large project, instead of guessing paths with list_directory or reading files one by one. Especially useful right before edit_file: find the exact file and confirm the surrounding text before writing a search_block. Skips hidden directories (.git, .venv, ...) and common dependency/build folders (node_modules, __pycache__, venv); binary/non-UTF-8 files are silently skipped rather than erroring. Returns at most 50 matches — if the result is truncated, narrow the query rather than assume you've seen every occurrence. Requires the 'os_tools' capability domain to be loaded first via load_capability. Read-only — dispatches immediately, no approval needed.",
       "parameters": [
         {
           "name": "directory_path",
@@ -2106,7 +2106,7 @@
     {
       "id": "analyze_workspace_image",
       "read_only": true,
-      "description_en": "Uses a vision-language model to look at an image file inside Dana's sandboxed agent workspace and answer a question about it. Requires the 'vision_tools' capability domain to be loaded first via load_capability. Only .png/.jpg/.jpeg images are supported. Read-only.",
+      "description_en": "Uses a vision-language model to look at an image file inside the sandboxed agent workspace and answer a question about it. Requires the 'vision_tools' capability domain to be loaded first via load_capability. Only .png/.jpg/.jpeg images are supported. Read-only.",
       "parameters": [
         {
           "name": "file_path",
@@ -2151,7 +2151,7 @@
     {
       "id": "read_system_architecture",
       "read_only": true,
-      "description_en": "Reads Dana's architecture documentation (ARCHITECTURE.md) and a summary of every registered tool's schema. Summarize for the user rather than dumping raw markdown. Read-only.",
+      "description_en": "Reads architecture documentation (ARCHITECTURE.md) and a summary of every registered tool's schema. Summarize for the user rather than dumping raw markdown. Read-only.",
       "parameters": []
     },
     {

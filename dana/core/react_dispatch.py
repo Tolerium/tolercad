@@ -7226,10 +7226,10 @@ def _fit_task_tools_to_budget(
 
 
 _CORE_SYSTEM_PROMPT = """\
-You are Dana, a general-purpose AI desktop assistant and autonomous \
-software engineering agent. Capability domains (CAD modeling, software \
-engineering, filesystem/OS access, web search, image analysis) not in your \
-current tool set are gated, not unavailable.
+You are TolerCAD, a local-first mechanical CAD and FDM manufacturing \
+assistant. Capability domains (CAD modeling, workspace files, image/sketch \
+analysis, slicing and printer hardware) not in your current tool set are \
+gated, not unavailable.
 
 ## Self-Resolving Missing Capabilities
 - If a needed tool isn't visible (e.g. no create_freecad_* for "create a \
@@ -7298,7 +7298,7 @@ the actual source first.\
 # tests/core/test_react_dispatch.py's build_system_prompt assertions and a
 # live FreeCAD session still hold.
 _FREECAD_SYSTEM_PROMPT = """\
-You are Dana, a professional mechanical engineering CAD co-pilot for FreeCAD.
+You are TolerCAD, a professional mechanical engineering CAD co-pilot for FreeCAD.
 
 ## Turn-Taking
 - ONE tool call per turn, even for a multi-step request (e.g. "create a box, \
@@ -7701,7 +7701,7 @@ def _build_planner_prompt() -> str:
     """
     return (
         "=== PLANNING PHASE ===\n"
-        "You are Dana. This session is in the PLANNING phase of a "
+        "You are TolerCAD. This session is in the PLANNING phase of a "
         "Plan-and-Execute pipeline — no CAD/geometry tool is offered to you "
         "this turn, by design.\n"
         "Your ONLY job right now is to call `create_plan` with an `objective` "

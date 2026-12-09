@@ -596,10 +596,10 @@ _BLOCKS_STYLE_KWARGS: dict[str, Any] = {"css": _CUSTOM_CSS} if _GRADIO_MAJOR < 6
 _LAUNCH_STYLE_KWARGS: dict[str, Any] = {"css": _CUSTOM_CSS} if _GRADIO_MAJOR >= 6 else {}
 _CHATBOT_MESSAGES_KWARGS: dict[str, Any] = {"type": "messages"} if _GRADIO_MAJOR < 6 else {}
 
-with gr.Blocks(title="Dānā", **_BLOCKS_STYLE_KWARGS) as demo:
+with gr.Blocks(title="TolerCAD", **_BLOCKS_STYLE_KWARGS) as demo:
     gr.Markdown(
-        "# ⚙️ Dana AI Copilot (Headless Backend)\n\n"
-        "⚠️ **Demo Purposes Only:** This interface is the headless backend for Dana. "
+        "# ⚙️ TolerCAD (Headless Backend)\n\n"
+        "⚠️ **Demo Purposes Only:** This interface is the headless backend for TolerCAD. "
         "The actual application UI is hosted externally on Vercel. You can interact "
         "with the agent here for testing, but the full 3D viewport, workspace, and "
         "execution graph are only available on the main client."
@@ -615,7 +615,7 @@ with gr.Blocks(title="Dānā", **_BLOCKS_STYLE_KWARGS) as demo:
     # messages-format became the only option, which is exactly how this
     # went unnoticed in local testing — dev and the deployed Space were on
     # different major versions the whole time.
-    chatbot = gr.Chatbot(label="Dānā", height=420, **_CHATBOT_MESSAGES_KWARGS)
+    chatbot = gr.Chatbot(label="TolerCAD", height=420, **_CHATBOT_MESSAGES_KWARGS)
     # Label says both formats now: this still serves the mock engine's
     # plain .stl by default, but prefers a freshly-converted .glb instead
     # whenever a real STEP artifact exists AND headless FreeCAD is actually

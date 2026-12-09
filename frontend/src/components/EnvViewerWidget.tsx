@@ -479,8 +479,8 @@ export function EnvViewerWidget({
               {IS_GRADIO_MODE
                 ? "Always on in Cloud mode — every mutating action there is already a simulated no-op."
                 : autoApprove
-                  ? "On: DANA will run terminal commands, execute scripts, and modify files immediately — with no approval prompt — for the rest of this chat session."
-                  : "Off (default). While off, any terminal command, script, or file modification always pauses for your Approve/Modify/Cancel review first."}
+                  ? "On: TolerCAD will run CAD, workspace file, and manufacturing actions immediately — with no approval prompt — for the rest of this chat session (physical printer dispatches still require explicit confirmation)."
+                  : "Off (default). While off, mutating CAD, workspace file, and manufacturing actions pause for your Approve/Modify/Cancel review first."}
             </span>
           </div>
 

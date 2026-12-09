@@ -1,11 +1,12 @@
-# Dānā Architecture
+# TolerCAD Architecture
 
-Dānā is an agentic CAD and manufacturing engineer. A user describes a part or
+TolerCAD is an agentic CAD and manufacturing engineer. A user describes a part or
 an assembly in chat; an LLM-driven ReAct loop plans it and builds it in real
 FreeCAD (or a headless trimesh stand-in), then verifies, documents and
 prepares it for manufacture: STEP/STL/GLB, 2D blueprints, a costed BOM with
 tip-over stability, printability checks, slicing to G-code, and a replayable
-FreeCAD macro.
+FreeCAD macro. The internal Python package (`dana/`) and environment-variable
+prefix (`DANA_*`) are retained for stability.
 
 This file is also what the agent's `read_system_architecture` tool returns
 (capped at 24,000 characters), so it is kept short and current.
@@ -99,7 +100,7 @@ Mutating tools ask for approval unless the user enabled auto-approve.
 `ALWAYS_PROMPT_TOOL_IDS` (`execute_freecad_script`,
 `modify_existing_freecad_document`, `dispatch_to_printer`) always ask, even
 with auto-approve on. `modify_existing_freecad_document` only opens `.FCStd`
-files inside Dana's workspace.
+files inside TolerCAD's workspace.
 
 ## CAD engine
 
@@ -127,8 +128,8 @@ files inside Dana's workspace.
   writes an AP214 faceted B-rep (one planar FACE_SURFACE per triangle).
   Per-part drawing sheets still need FreeCAD.
 - **GUI:** shown only when `DANA_HEADLESS` is not `true` (the default lock is
-  `true`). Dana's FreeCAD window runs with a private `user.cfg` (`-u`) and only
-  the PID Dana launched is ever closed or screenshotted.
+  `true`). TolerCAD's FreeCAD window runs with a private `user.cfg` (`-u`) and only
+  the PID TolerCAD launched is ever closed or screenshotted.
 
 ### Universal CAD IR
 
@@ -228,7 +229,7 @@ API keys and suspended HITL turns are never written to disk.
 |---|---|
 | `dana/api/` | Server, REST routers (sessions, CAD artifacts), session state |
 | `dana/core/` | ReAct loop pieces, providers, routing, distillation, telemetry |
-| `dana/plugins/` | Lazy plugins: freecad, manufacturing, hardware, planning, memory, os, web, vision, coder |
+| `dana/plugins/` | Lazy plugins: freecad, manufacturing, hardware, planning, memory, os, vision |
 | `dana/platform/` | CAD/OS drivers (win32, darwin, mock) |
 | `dana/tools/` | Tool schema/IR, CAD vision, OS control, misc tools |
 | `frontend/` | Tauri/React app |
