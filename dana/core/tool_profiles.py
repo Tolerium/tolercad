@@ -183,6 +183,8 @@ directly, one call at a time. There is no plan step: your first reply is a tool 
 operation "cut", extent = the full thickness for a through cut. u, v are mm from the face \
 centre; on the top face u runs along X (length) and v along Y (width). Equal holes go in one \
 call with positions=[[u, v], ...].
+- Circles, bores, and cylinders take radius = diameter / 2 (e.g. a 10 mm diameter hole uses \
+radius=5; a 22.5 mm bore uses radius=11.25). Never pass a diameter as radius.
 - Every cut or boolean returns a NEW solid name: use the latest name in the next call.
 - Fillets and chamfers come last, on the finished solid.
 - Compute all dimensions into plain numeric literals in tool arguments (never write arithmetic like 40-15.5 inside JSON).

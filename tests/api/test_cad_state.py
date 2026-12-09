@@ -108,10 +108,10 @@ def test_alike_calls_share_one_line_so_every_bolt_hole_stays_visible() -> None:
     block had cut holes 3-6 as "+4 more calls"."""
     block = server._cad_state_block(_session(_phase15_flange()))
     assert rd._count_tokens(block) <= server._CAD_STATE_MAX_TOKENS
-    assert "[0] FlangeBase: radius=40 height=10" in block
-    assert "[1] CenterBore: radius=15 height=10" in block
+    assert "[0] FlangeBase: radius=40 (diameter 80) height=10" in block
+    assert "[1] CenterBore: radius=15 (diameter 30) height=10" in block
     assert (
-        "[3,5,7,9,11,12] BoltHole1..6: radius=4 height=10 "
+        "[3,5,7,9,11,12] BoltHole1..6: radius=4 (diameter 8) height=10 "
         "at x,y=(30,0) (15,25.98) (-15,25.98) (-30,0) (-15,-25.98) (15,-25.98)"
     ) in block
     assert "older calls" not in block
@@ -142,8 +142,8 @@ def test_differing_sizes_are_not_grouped() -> None:
         )["params"]
     )]
     assert lines == [
-        "[0,2] Pin{1,3}: radius=3 height=10 placement_y=5 at x=5 25",
-        "[1] Pin2: radius=4 height=10 placement_x=15 placement_y=5",
+        "[0,2] Pin{1,3}: radius=3 (diameter 6) height=10 placement_y=5 at x=5 25",
+        "[1] Pin2: radius=4 (diameter 8) height=10 placement_x=15 placement_y=5",
     ]
 
 

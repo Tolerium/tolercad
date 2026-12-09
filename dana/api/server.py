@@ -1168,12 +1168,23 @@ def _parameter_groups(params: list[dict[str, Any]]) -> list[tuple[str, str]]:
         kind = " ".join(titles[call].split()[-2:]) if titles[call].endswith(" feature") else ""
         groups.setdefault((shape, shared, kind), []).append(call)
 
+    def _format_field(field: str, value: str) -> str:
+        if field == "radius":
+            num_str, _, rest = value.partition(" ")
+            try:
+                diameter = f"{round(float(num_str) * 2.0, 6):g}"
+            except ValueError:
+                return f"{field}={value}"
+            unit_suffix = f" {rest}" if rest else ""
+            return f"{field}={value} (diameter {diameter}{unit_suffix})"
+        return f"{field}={value}"
+
     lines = []
     for calls in groups.values():
         first = fields[calls[0]]
         varying = [f for f in position_fields if f in first and len({fields[c][f] for c in calls}) > 1]
         items = [
-            f"{f}={v}" for f, v in first.items()
+            _format_field(f, v) for f, v in first.items()
             if f not in varying and not (f in PLACEMENT_FIELDS and float(v.split()[0]) == 0.0)
         ]
         short = list(items)
@@ -1218,16 +1229,16 @@ def _cad_state_block(session: dict[str, Any]) -> str:
         return ""
 
     def render(sols: list[str], hidden_sols: int, grps: list[str], hidden_grps: int) -> str:
-        lines = ["## Current CAD model (live; trust this over earlier turns)"]
+        lines = ["## Current CAD model (live)"]
         if sols or hidden_sols:
             lines.append("Solids: " + "; ".join(([f"+{hidden_sols} older"] if hidden_sols else []) + sols))
         if table["reason"]:
             lines.append("Parameters can't be edited: some steps have no replay.")
         elif grps or hidden_grps:
             lines.append(
-                f'Edit with {PARAMETER_EDIT_TOOL_ID}(overrides={{"<id>": value}}), not a new build. '
-                'id = <call>.<field>, or "3,5.<field>" for a [3,5] line; '
-                "boxes/cylinders take placement_x/y/z, 0 if unlisted:"
+                f'Edit: {PARAMETER_EDIT_TOOL_ID}(overrides={{"<id>": v}}); '
+                '<call>.<field> or "3,5.<field>"; .radius=diameter/2; '
+                "placement_x/y/z, 0 if unlisted:"
             )
             if hidden_grps and len(grps) > 1:
                 # The base stock stays first; the cut lines sat right after it.

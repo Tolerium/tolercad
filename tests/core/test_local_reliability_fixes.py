@@ -374,3 +374,85 @@ def test_existing_nested_overrides_is_not_overwritten_by_sibling_keys() -> None:
     )
     assert err is None
     assert resolved == {"0.length": 120}
+
+
+# --------------------------------------------------------------------------
+# 4. Diameter-vs-radius guidance in MINIMAL_CAD_PROMPT & CAD state summary
+# --------------------------------------------------------------------------
+
+
+def test_minimal_cad_prompt_explicitly_states_radius_equals_half_diameter() -> None:
+    from dana.core.tool_profiles import MINIMAL_CAD_PROMPT
+
+    assert "radius = diameter / 2" in MINIMAL_CAD_PROMPT
+    assert "radius=5" in MINIMAL_CAD_PROMPT
+    assert "radius=11.25" in MINIMAL_CAD_PROMPT
+    assert "Never pass a diameter as radius" in MINIMAL_CAD_PROMPT
+
+
+def test_cad_state_block_annotates_radius_with_equivalent_diameter_only() -> None:
+    from dana.plugins.freecad.rebuild import parameter_table
+
+    log = CadCallLog()
+    log.record(
+        "create_freecad_box",
+        {"name": "Plate", "length": 100, "width": 56, "height": 5},
+        ok=True,
+        result={
+            "ok": True,
+            "name": "Plate",
+            "type": "Part::Box",
+            "dimensions": {"length": 100, "width": 56, "height": 5},
+            "bounding_box": [0, 0, 0, 100, 56, 5],
+        },
+    )
+    log.record(
+        "create_freecad_feature_on_face",
+        {
+            "object_name": "Plate",
+            "face": "top",
+            "shape": "circle",
+            "operation": "cut",
+            "extent": 5,
+            "radius": 11.25,
+            "u": 0,
+            "v": 0,
+            "name": "PilotBore",
+        },
+        ok=True,
+        result={"ok": True, "name": "PilotBore", "type": "Part::Cut", "bounding_box": [0, 0, 0, 100, 56, 5]},
+    )
+    log.record(
+        "create_freecad_feature_on_face",
+        {
+            "object_name": "PilotBore",
+            "face": "top",
+            "shape": "circle",
+            "operation": "cut",
+            "extent": 5,
+            "radius": 10,
+            "positions": [[-15.5, -15.5], [15.5, -15.5], [-15.5, 15.5], [15.5, 15.5]],
+            "name": "MountHoles",
+        },
+        ok=True,
+        result={"ok": True, "name": "MountHoles", "type": "Part::Cut", "bounding_box": [0, 0, 0, 100, 56, 5]},
+    )
+
+    block = server_module._cad_state_block({"session_id": "radius-dia-test", "call_log": log})
+    assert ".radius=diameter/2" in block
+    assert "radius=11.25 (diameter 22.5)" in block
+    assert "radius=10 (diameter 20)" in block
+    # Non-radius parameters must NOT carry diameter annotations.
+    assert "length=100 width=56 height=5" in block
+    assert "extent=5" in block
+    assert "spacing_u=31 spacing_v=31" in block
+    assert "extent=5 (diameter" not in block
+    assert "length=100 (diameter" not in block
+    assert "spacing_u=31 (diameter" not in block
+
+    # Underlying parameter_table() JSON schema remains raw numeric radius values.
+    params = {p["id"]: p for p in parameter_table(log.records, server_module._REBUILD_GEOMETRY_TOOLS)["params"]}
+    assert params["1.radius"]["value"] == 11.25
+    assert params["2.radius"]["value"] == 10.0
+    assert set(params["1.radius"]) == {"id", "label", "value", "baseline", "unit", "min", "modified"}
+    assert "diameter" not in params["1.radius"]
