@@ -14,7 +14,7 @@ The internal Python package remains `dana` in v1.0 for stability; public brandin
 |---|---|
 | **Stack** | Python 3.11 · FastAPI + WebSockets · React/TypeScript (Tauri desktop shell) · FreeCAD (headless `FreeCADCmd`) · Ollama · Jinja2 |
 | **Models** | Cloud: DeepSeek (primary), Gemini, OpenRouter, Groq · Local: `qwen2.5-coder:14b` (tools), `qwen2.5vl:7b` (vision) |
-| **Tests** | 1,893 pytest tests passing (3 skipped) in the latest full local run, blocking in CI, no live model or GPU needed · Playwright UI tests against a mock backend · a 12-case live-model benchmark run by hand |
+| **Tests** | 1,895 pytest tests passing (3 skipped) in the latest full local run, blocking in CI, no live model or GPU needed · Playwright UI tests against a mock backend · a 12-case live-model benchmark run by hand |
 
 ---
 
@@ -84,7 +84,7 @@ What a chat session gives you besides the conversation:
 
 **Solution** ([`.github/workflows/build.yml`](.github/workflows/build.yml)):
 
-- **Full pytest suite as a blocking job:** 1,893 tests passed and 3 skipped in the latest full local run (JUnit XML). It runs on Python 3.12 under `xvfb`, with `--strict-markers` and a per-test timeout. Failures are parsed out of the JUnit XML into GitHub `::error` annotations, so they show on the PR without opening the log.
+- **Full pytest suite as a blocking job:** 1,895 tests passed and 3 skipped in the latest full local run (JUnit XML). It runs on Python 3.12 under `xvfb`, with `--strict-markers` and a per-test timeout. Failures are parsed out of the JUnit XML into GitHub `::error` annotations, so they show on the PR without opening the log.
 - **Space smoke test.** It imports `app.py` from the exact payload `deploy/stage_space.sh` ships, with the pinned Gradio version.
 - **Frontend build.** It runs the same `tsc && vite build` that Vercel runs.
 - **Gated deploy.** The Hugging Face sync runs on `workflow_run` only after Build succeeds.

@@ -5,7 +5,7 @@ Founder/contact: Amirhosein Mohaddesi — [LinkedIn](https://www.linkedin.com/in
 **Media to attach.** The four print photos are in the repo at `website/public/images/prints/` (`t1_mounting_plate_print.jpg`, `t2_cable_clamp_print.jpg`, `t2_enclosure_print.jpg`, `t3_hole_spacing_fillets_print.jpg`; EXIF already stripped). A print-bed clip, if you have one, goes in `C:\Users\Amix\Desktop\TolerCAD_Print_Videos\ready_for_launch\` (kept outside git). The DFM drawer with the Print Readiness card is `website/public/images/toler-cad-dfm-breakdown.png`.
 
 **Numbers used below** are from the v1.1.0 release notes, which state each number's scope:
-- 1,893 pytest tests passed, 3 skipped (post-pruning verified baseline)
+- 1,895 pytest tests passed, 3 skipped (post-pruning verified baseline)
 - 0/68 offline turns over 2,000 tool-schema tokens; 0 tokens added in v1.1; minimal profile 977
 - analytical estimates within 2.0 % of real MK4S slices
 - 4 parts → 2 plates under a 110-minute cap, sliced at 97.5 and 80.7 min
@@ -30,7 +30,7 @@ v1.1 turns that friction into code, still with zero LLM calls:
 - Deterministic .3MF plate packing under a time cap: the four parts became 2 plates, which PrusaSlicer sliced in place at 97.5 and 80.7 min, under the 2-hour limit.
 - G-code only after you confirm the exact machine, and only from a real slicer.
 
-The evidence and the limits are both public. 1,893 tests pass; 0 tokens were added to the LLM tool schemas; the analytical estimate is within 2 % of real MK4S slices. The parts are printed but not caliper-measured yet. Third-party slicers beyond PrusaSlicer are covered by the standard 3MF format and a scripted CLI test, not by hands-on runs.
+The evidence and the limits are both public. 1,895 tests pass; 0 tokens were added to the LLM tool schemas; the analytical estimate is within 2 % of real MK4S slices. The parts are printed but not caliper-measured yet. Third-party slicers beyond PrusaSlicer are covered by the standard 3MF format and a scripted CLI test, not by hands-on runs.
 
 Product: https://tolerium.github.io/tolercad/
 Code and release notes: https://github.com/tolerium/tolercad
