@@ -73,19 +73,22 @@ The unmodified `tolercad_nema17_bracket.3mf`, as written by TolerCAD's plate exp
 - Position 125, 105, 17.5 mm (Z = 0.00 mm, flush with the bed);
 - no mesh or scale warnings.
 
-It sliced cleanly into **175 layers** on MK4S 0.4 · 0.20mm STRUCTURAL · Generic PLA at 15 % infill: **25.64 g / 8.60 m**, 1h6m in normal mode and 1h10m in stealth mode. On the high-flow nozzle, the CLI's machine-gated export (`pack … --printer prusa_mk4s_hf --gcode --i-confirm-machine-match`) produces 43m 58s / 24.69 g with `nozzle_high_flow = 1`.
+It sliced cleanly into **175 layers** on Original Prusa MK4S 0.4 nozzle · 0.20mm STRUCTURAL · Generic PLA at 15 % infill: **25.64 g / 8.60 m**, 1h6m in normal mode and 1h10m in stealth mode. On the high-flow nozzle, the CLI's machine-gated export (`pack … --printer prusa_mk4s_hf --gcode --i-confirm-machine-match`) produces 43m 58s / 24.69 g with `nozzle_high_flow = 1`.
 
 This bracket is the hard-object demo **after its Turn-2 edit**, which moved the four countersunk holes from a 31 mm to a **34 mm** square. A stock NEMA-17 motor uses the 31 mm pattern, so this file demonstrates the zero-LLM rebuild, not a motor fit.
 
-### Caliper measurements
+All five exported STEP files used here (this bracket and the four v1.1 print-pack parts) read back in headless FreeCAD 1.1 as valid, closed, single solids.
 
-<!-- CALIPER_TABLE_SLOT -->
-Pending caliper measurement. The printed parts' nominals are pre-filled from the STEP B-rep, and the desk readings will go here when they are taken.
+## Deferred verification (after v1.2.0)
+
+These checks are not part of v1.2.0 and are next:
+
+- **Third-party GUI slicers.** Opening TolerCAD's `.3MF` in **OrcaSlicer**, **Bambu Studio** and **UltiMaker Cura**. Until then, compatibility rests on the 3MF core specification, an independent reader (trimesh) and the PrusaSlicer check above. The OrcaSlicer backend is tested against a scripted CLI only.
+- **A physical print of this bracket.** The HF0.4 G-code is ready, but the part has not been printed.
+- **Caliper measurements.** No printed part has been measured yet, including the four v1.1 print-pack parts that were printed on a Prusa MK4S. The DFM wall and overhang thresholds therefore remain uncalibrated against measured parts.
 
 ## Known limitations
 
-- **Not yet caliper-measured.** The four v1.1 benchmark parts are printed, but no dimension has been measured yet, so the DFM wall and overhang thresholds are still uncalibrated against physical parts.
-- **OrcaSlicer, Bambu Studio and UltiMaker Cura GUI checks are deferred** to after v1.2.0. Opening TolerCAD's `.3MF` in them still relies on the 3MF core specification and an independent reader (trimesh). Only PrusaSlicer has been tried by hand. The OrcaSlicer backend is tested against a scripted CLI only.
 - **G-code out of the box covers the Prusa MK4S only** (standard and high-flow 0.4 mm). The high-flow profile uses Prusa's 0.20 mm SPEED preset, because there is no STRUCTURAL preset for that nozzle, and it has no TPU preset. Other printers export `.3MF` for their own slicer.
 - **`print_readiness.py pack --gcode` without `--i-confirm-machine-match`** prints the refusal for each plate but still exits 0. Scripts should read the output, not just the exit code.
 - **Local models and multi-turn edits.** See the `t3_face_cutout` row above.

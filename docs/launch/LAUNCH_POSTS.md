@@ -16,8 +16,9 @@ Founder/contact: Amirhosein Mohaddesi — [LinkedIn](https://www.linkedin.com/in
 - TolerCAD's `.3MF` opened and sliced in PrusaSlicer 2.9.7 (56 × 100 × 35 mm at 100 %, flush on the bed, 175 layers, 25.64 g, 1h6m)
 
 **Claims to keep accurate in every channel:**
-- The parts are **printed but not caliper-measured yet**.
-- **Only PrusaSlicer** has opened the `.3MF` by hand. OrcaSlicer, Bambu Studio and Cura are deferred.
+- The **four v1.1 print-pack parts** are printed (photos above) but **not caliper-measured** yet.
+- The **v1.2 demo bracket is not printed**: it is verified as a B-rep, a `.3MF` and sliced G-code only.
+- **Only PrusaSlicer** has opened the `.3MF` by hand. OrcaSlicer, Bambu Studio and Cura are deferred until after v1.2.0, along with printing the bracket and taking caliper measurements.
 - The demo bracket's bolt square is **34 mm after the Turn-2 edit**. A stock NEMA-17 uses **31 mm**, so never call that file a motor fit. The separate `t2_motor_mount` eval case uses the standard pattern.
 - G-code presets ship for the **Prusa MK4S only**.
 
@@ -34,13 +35,14 @@ TolerCAD is an open-source (AGPL-3.0) mechanical CAD and print-prep pipeline on 
 v1.2 is mostly about not needing the model at all:
 - **Headless, zero-LLM path.** A Python script can build a part, change `length` from 80 to 90 mm, and rebuild, export STEP/STL, check print readiness and pack a `.3MF` plate with 0 LLM calls. The same flow runs over REST (`/api/manufacturing/readiness`, `/pack-plate`, `/export-gcode`) and a CLI (`scripts/print_readiness.py check | recommend | pack`). Both examples are tested in CI.
 - **G-code is gated.** It needs an explicit "this is my exact printer, nozzle and material" flag and a real slicer. The header is then checked for the printer model, nozzle and high-flow flag. TolerCAD never writes G-code itself.
+- **Verified output.** The exported STEP reads back in FreeCAD as one valid, closed solid. TolerCAD's own `.3MF` opens in PrusaSlicer 2.9.7 at the right size (100 % scale, flush on the bed, no mesh warnings) and slices cleanly: 175 layers, 25.64 g, 1h6m on a Prusa MK4S.
 - **A smaller repo.** I removed 129 files that weren't CAD (OS automation, voice, robotics export): 20,519 lines. 455 files remain.
 
 The numbers: 1,896 tests pass; the tool schema sent to a small local model is 977 tokens; the offline agent evals record 0/68 turns over a 2,000-token budget.
 
 The limits, up front:
-- The printed parts haven't been measured with calipers yet.
-- TolerCAD's `.3MF` has been opened and sliced only in PrusaSlicer 2.9.7. OrcaSlicer, Bambu Studio and Cura come later.
+- No part has been measured with calipers yet, and the v1.2 demo bracket hasn't been printed.
+- PrusaSlicer is the only slicer the `.3MF` has been opened in by hand. OrcaSlicer, Bambu Studio and Cura come after v1.2.0.
 - Built-in G-code presets cover the Prusa MK4S only.
 
 - Repo and release notes: https://github.com/Tolerium/tolercad
@@ -76,17 +78,24 @@ New in v1.2:
 - **The same path over REST and a CLI**, documented in `docs/headless_api.md`.
 - **A bolt-pattern edit is one parameter change.** In the hard-object demo, Turn 2 moves four countersunk M3 holes from a 31 mm to a 34 mm square, and the volume is unchanged to 1e-10 mm³. That 34 mm file is a rebuild demo, not a NEMA-17 motor fit, since stock motors use 31 mm.
 
-Honest status: the four printed benchmark parts aren't caliper-measured yet. The nominals in the checklist were read back from each STEP's B-rep.
+Verified so far: the exported `.3MF` of that bracket opens in PrusaSlicer 2.9.7 at 100 % scale, flush on the bed and with no mesh warnings, and slices into 175 layers.
+
+Honest status:
+- The bracket itself hasn't been printed.
+- The four printed benchmark parts aren't caliper-measured yet; the nominals in the checklist were read back from each STEP's B-rep.
+- OrcaSlicer, Bambu Studio and Cura imports come after v1.2.0.
 
 Repo: https://github.com/Tolerium/tolercad · Site: https://tolerium.github.io/tolercad/
 
-## r/functionalprint
+## r/functionalprint (HOLD: not part of the v1.2.0 wave)
+
+> **HOLD UNTIL PHYSICALLY PRINTED AND MEASURED.** This sub expects real prints and how they came out. Post it after the v1.2 bracket is printed and the parts have caliper numbers. Then attach those photos and replace the "What I haven't done yet" list with the measurements.
 
 **Suggested title:** Open-source tool that turns a part description into a checked STEP, a .3MF plate and (only if you confirm your printer) G-code
 
 **Post:**
 
-I build TolerCAD for functional parts: brackets, clamps, enclosures, plates with bolt patterns. [attach the 4 print photos]
+I build TolerCAD for functional parts: brackets, clamps, enclosures, plates with bolt patterns.
 
 What it does before anything reaches the printer:
 - **DFM check on every export:** single watertight solid, minimum wall (1.2 mm threshold), overhang share, bed fit.
@@ -118,21 +127,25 @@ On `qwen2.5-coder:14b` (Ollama, 8 GB RTX 2080 SUPER, real FreeCAD) the failures 
 
 One run after those fixes (not a benchmark across seeds): a 4-hole mounting plate passed 16/16 checks and a NEMA-17 plate 18/18. It took 31 LLM calls in total, peaked at 977 tokens per call, and cost $0. A three-turn edit of a bored block still fails (48/52 checks, 2 solids on the last turn).
 
-The whole manufacturing side (print readiness, plate packing, G-code gate) has 0 LLM calls and is scriptable headless in v1.2.
+The whole manufacturing side (print readiness, plate packing, G-code gate) has 0 LLM calls and is scriptable headless in v1.2. Its output is checked outside the model: the STEP reads back in FreeCAD as one valid, closed solid, and the `.3MF` opens and slices cleanly in PrusaSlicer 2.9.7.
 
 Repo: https://github.com/Tolerium/tolercad · Benchmarks: https://tolerium.github.io/tolercad/benchmarks
 
 ## X
 
-**Post 1:** TolerCAD v1.2: an open-source FreeCAD pipeline where the LLM picks operations and code owns every number. New: a zero-LLM Python/REST/CLI path from part to STEP to .3MF plate. 1,896 tests, 977-token tool schema for local models. https://github.com/Tolerium/tolercad [attach architecture card]
+Media for post 1: `assets/tolercad_architecture_card.png`.
 
-**Post 2 (reply):** Honest status: parts printed, not caliper-measured yet. .3MF verified in PrusaSlicer 2.9.7 only; OrcaSlicer, Bambu Studio and Cura next. G-code presets: Prusa MK4S 0.4 and HF0.4.
+**Post 1:** TolerCAD v1.2: an open-source FreeCAD pipeline where the LLM picks operations and code owns every number. New: a zero-LLM Python/REST/CLI path from part to verified STEP to .3MF plate, which opens and slices cleanly in PrusaSlicer 2.9.7. 1,896 tests, 977-token tool schema for local models. https://github.com/Tolerium/tolercad
+
+**Post 2 (reply):** Honest status: .3MF checked by hand in PrusaSlicer 2.9.7 only; OrcaSlicer, Bambu Studio and Cura come after v1.2.0. No caliper measurements yet, and the v1.2 demo bracket isn't printed. G-code presets: Prusa MK4S 0.4 and HF0.4.
 
 ## LinkedIn
 
 **Post:**
 
-TolerCAD v1.2 is out. It's my open-source CAD project for mechanical parts. An LLM proposes the operations, and deterministic code owns every dimension, check and print estimate. [attach the architecture card]
+Media: `assets/tolercad_architecture_card.png`.
+
+TolerCAD v1.2 is out. It's my open-source CAD project for mechanical parts. An LLM proposes the operations, and deterministic code owns every dimension, check and print estimate.
 
 This release is mostly about removing the model from places it doesn't belong:
 - **A headless, zero-LLM path.** A script, a REST call or the command line can build a part, change a dimension, rebuild, export STEP/STL, check print readiness and pack a `.3MF` plate without a single model call.
@@ -142,9 +155,9 @@ This release is mostly about removing the model from places it doesn't belong:
 
 The evidence and the limits are both public:
 - 1,896 automated tests pass.
+- Every exported STEP reads back in FreeCAD as one valid, closed solid.
 - TolerCAD's `.3MF` opened at the right scale and sliced cleanly in PrusaSlicer 2.9.7.
-- The printed parts are not caliper-measured yet.
-- OrcaSlicer, Bambu Studio and Cura are still to be tried by hand.
+- Still to come after v1.2.0: printing the demo bracket, caliper measurements of the printed parts, and hands-on checks in OrcaSlicer, Bambu Studio and Cura.
 
 Code and release notes: https://github.com/Tolerium/tolercad
 Product: https://tolerium.github.io/tolercad/

@@ -61,6 +61,25 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
     <section class="section page-width">
       <div class="section-heading">
+        <div><p class="eyebrow">SLICER &amp; MANUFACTURING VERIFICATION / V1.2.0</p><h2>TolerCAD's own .3MF, opened and sliced.</h2></div>
+        <p class="fine-print">Hard-object demo bracket after its Turn-2 edit · 100 × 56 × 35 mm · 41.711 cm³</p>
+      </div>
+      <div class="table-wrap">
+        <table class="benchmark-table">
+          <thead><tr><th>Check</th><th>Tool</th><th>Observed result</th><th>Scope</th></tr></thead>
+          <tbody>
+            <tr><th>B-rep export</th><td>FreeCAD 1.1, headless</td><td>5 / 5 STEP files valid, closed, single solid</td><td>The bracket plus the four print-pack parts, read back from the exported STEP.</td></tr>
+            <tr><th>.3MF import</th><td>PrusaSlicer 2.9.7 GUI</td><td>Size [World] 56 × 100 × 35 mm at 100 % (Inches off); Position 125, 105, 17.5 mm, Z = 0.00 flush; 0 mesh or scale warnings</td><td>Unmodified <code>tolercad_nema17_bracket.3mf</code> from TolerCAD's plate exporter: 1 object, 7,720 triangles, millimetres. 56 × 100 is the part turned 90° on the plate.</td></tr>
+            <tr><th>Slice, MK4S 0.4</th><td>PrusaSlicer 2.9.7 GUI</td><td>175 layers · 25.64 g / 8.60 m · 1h6m normal, 1h10m stealth</td><td>Original Prusa MK4S 0.4 nozzle · 0.20mm STRUCTURAL · Generic PLA · 15 % infill.</td></tr>
+            <tr><th>G-code, MK4S HF0.4</th><td>PrusaSlicer 2.9.7 CLI</td><td>43m 58s · 24.69 g · <code>nozzle_high_flow = 1</code></td><td>Machine-gated <code>prusa_mk4s_hf</code> export (<code>--i-confirm-machine-match</code>); header check on printer model, nozzle and high-flow flag.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="fine-print note">Deferred until after v1.2.0: opening the .3MF in OrcaSlicer, Bambu Studio and UltiMaker Cura (covered so far only by the 3MF core spec and an independent reader), printing this bracket, and caliper measurement of any printed part. The bracket's 34 mm bolt square is the Turn-2 rebuild demo; a stock NEMA-17 uses 31 mm.</p>
+    </section>
+
+    <section class="section page-width">
+      <div class="section-heading">
         <div><p class="eyebrow">ADVERSARIAL / REGRESSION CHECKS</p><h2>Deterministic checks still matter.</h2></div>
       </div>
       <div class="capability-grid capability-grid--two">
