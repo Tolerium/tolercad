@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">TolerCAD architecture</title>
+  <desc id="desc">Four-stage pipeline: Python, CLI or local LLM producing validated JSON IR; the FreeCAD 1.1 B-rep kernel; the DFM check and .3MF plate packer; and the PrusaSlicer CLI with machine-gated G-code.</desc>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0H0V24" fill="none" stroke="#1b222c" stroke-width="1"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#00f0ff"/>
+    </marker>
+    <style>
+      .sans { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+      .mono { font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace; }
+      .stage-title { font-size: 22px; font-weight: 700; fill: #f0f6fc; }
+      .stage-detail { font-size: 14.5px; fill: #9da7b3; }
+      .stage-num { font-size: 14px; font-weight: 700; fill: #00f0ff; letter-spacing: 2px; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="630" fill="#0d1117"/>
+  <rect width="1200" height="560" fill="url(#grid)"/>
+
+  <!-- Header -->
+  <rect x="51" y="58" width="6" height="58" fill="#00f0ff"/>
+  <text x="73" y="96" class="sans" font-size="46" font-weight="700" fill="#f0f6fc">TolerCAD</text>
+  <text x="290" y="96" class="mono" font-size="17" fill="#ffb000">open-source · AGPL-3.0</text>
+  <text x="73" y="138" class="sans" font-size="21" fill="#9da7b3">Text or script → verified B-rep → print-ready plate. The model picks operations; code owns every number.</text>
+
+  <!-- Stage boxes: x = 51, 333, 615, 897 (w 252, gap 30) -->
+  <g class="sans">
+    <rect x="51" y="200" width="252" height="232" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+    <text x="73" y="236" class="mono stage-num">01 · INPUT</text>
+    <text x="73" y="275" class="stage-title">Python / CLI /</text>
+    <text x="73" y="303" class="stage-title">Local LLM</text>
+    <line x1="73" y1="330" x2="281" y2="330" stroke="#30363d"/>
+    <text x="73" y="362" class="stage-detail">Validated JSON IR</text>
+    <text x="73" y="388" class="stage-detail">977-token minimal schema</text>
+
+    <rect x="333" y="200" width="252" height="232" rx="10" fill="#161b22" stroke="#00f0ff" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="355" y="236" class="mono stage-num">02 · GEOMETRY</text>
+    <text x="355" y="275" class="stage-title">FreeCAD 1.1</text>
+    <text x="355" y="303" class="stage-title">B-rep Kernel</text>
+    <line x1="355" y1="330" x2="563" y2="330" stroke="#30363d"/>
+    <text x="355" y="362" class="stage-detail">Deterministic .STEP / .STL</text>
+    <text x="355" y="388" class="stage-detail">Zero arbitrary scripts</text>
+
+    <rect x="615" y="200" width="252" height="232" rx="10" fill="#161b22" stroke="#00f0ff" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="637" y="236" class="mono stage-num">03 · MANUFACTURE</text>
+    <text x="637" y="275" class="stage-title">DFM &amp; .3MF</text>
+    <text x="637" y="303" class="stage-title">Plate Packer</text>
+    <line x1="637" y1="330" x2="845" y2="330" stroke="#30363d"/>
+    <text x="637" y="362" class="stage-detail">Zero-LLM rebuilds</text>
+    <text x="637" y="388" class="stage-detail">Verified in PrusaSlicer 2.9.7</text>
+
+    <rect x="897" y="200" width="252" height="232" rx="10" fill="#161b22" stroke="#00f0ff" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="919" y="236" class="mono stage-num">04 · SLICE</text>
+    <text x="919" y="275" class="stage-title">PrusaSlicer CLI</text>
+    <line x1="919" y1="330" x2="1127" y2="330" stroke="#30363d"/>
+    <text x="919" y="362" class="stage-detail">7 Printer Profiles</text>
+    <text x="919" y="388" class="stage-detail">Machine-gated ASCII .gcode</text>
+  </g>
+
+  <!-- Arrows between stages -->
+  <line x1="306" y1="316" x2="328" y2="316" stroke="#00f0ff" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="588" y1="316" x2="610" y2="316" stroke="#00f0ff" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="870" y1="316" x2="892" y2="316" stroke="#00f0ff" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- Deterministic span under stages 2-4 -->
+  <path d="M333 462V474H1149V462" fill="none" stroke="#ffb000" stroke-width="2"/>
+  <text x="741" y="504" text-anchor="middle" class="mono" font-size="16" fill="#ffb000">deterministic · 0 LLM calls · same input → same geometry</text>
+  <text x="177" y="474" text-anchor="middle" class="mono" font-size="14" fill="#6e7681">model optional</text>
+
+  <!-- Footer strip -->
+  <rect y="560" width="1200" height="70" fill="#161b22"/>
+  <rect y="560" width="1200" height="2" fill="#00f0ff" fill-opacity="0.6"/>
+  <text x="600" y="603" text-anchor="middle" class="mono" font-size="21" fill="#f0f6fc">1,896 Tests Passing <tspan fill="#00f0ff">·</tspan> 7/7 Offline Evals <tspan fill="#00f0ff">·</tspan> github.com/Tolerium/tolercad</text>
+</svg>
