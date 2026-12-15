@@ -330,8 +330,98 @@ h3 {
 
 .product-shot,
 .architecture-figure,
-.dfm-feature__image {
+.dfm-feature__image,
+.demo-embed {
   margin: 0;
+}
+
+.demo-embed {
+  overflow: hidden;
+  border: 1px solid #26393a;
+  background: #101417;
+  box-shadow: 0 14px 36px rgb(22 44 43 / 12%);
+}
+
+.demo-embed__frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0d1417;
+}
+
+.demo-embed__frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.demo-embed__poster {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: #0d1417;
+  cursor: pointer;
+}
+
+.demo-embed__poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.92;
+  transition: opacity 160ms ease, transform 220ms ease;
+}
+
+.demo-embed__poster:hover img,
+.demo-embed__poster:focus-visible img {
+  opacity: 1;
+  transform: scale(1.01);
+}
+
+.demo-embed__play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  background: linear-gradient(180deg, rgb(13 20 23 / 10%) 0%, rgb(13 20 23 / 42%) 100%);
+}
+
+.demo-embed__badge {
+  padding: 0.35rem 0.7rem;
+  border: 1px solid rgb(255 255 255 / 35%);
+  background: rgb(18 54 58 / 92%);
+  color: #fff;
+  font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.demo-embed__caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+}
+
+.demo-embed__caption a {
+  flex-shrink: 0;
+  color: var(--teal-dark);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.demo-embed__caption a:hover {
+  color: var(--teal);
+  text-decoration: underline;
 }
 
 .product-shot {
@@ -858,6 +948,15 @@ pre {
   .proof-strip__inner {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem 0;
+  }
+
+  .proof-strip__inner > div {
+    padding-inline: 0.7rem;
+  }
+
+  .proof-strip strong {
+    font-size: 1.06rem;
+    white-space: nowrap;
   }
 
   .proof-strip__inner > div:nth-child(3) {

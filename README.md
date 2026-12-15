@@ -4,17 +4,30 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/)
 
-TolerCAD is Tolerium's open-source, multi-step CAD engineering product. Describe a part or provide a drawing; it plans the build, drives a real FreeCAD kernel through typed tools, verifies geometry, and exports a standalone macro that rebuilds the part without the agent.
+TolerCAD is a local-first AI-to-CAD pipeline that compiles validated JSON IR into headless FreeCAD/OpenCASCADE B-rep solids and assemblies, STEP/STL/3MF files, 2D blueprints, costed BOMs, standalone replayable macros, and verified PrusaSlicer G-code. Deterministic Python validates every tool call, verifies geometry to `1e-6` relative volume tolerance, and replays parameter edits with zero LLM calls.
 
-**Demo video (1:55):** [text prompt to a verified FreeCAD solid and Prusa MK4S G-code](https://youtu.be/Mwp9sWo2o3Q)
+**[Live Project Site](https://tolerium.github.io/tolercad/)** · **[Watch 2-Min Demo (YouTube)](https://www.youtube.com/watch?v=Mwp9sWo2o3Q)** · **[Architecture](ARCHITECTURE.md)** · **[White Paper](docs/WHITE_PAPER.md)**
+
+[![TolerCAD 2-minute demo: text prompt to verified FreeCAD solid, 0-token rebuild, and Prusa MK4S G-code](https://img.youtube.com/vi/Mwp9sWo2o3Q/maxresdefault.jpg)](https://www.youtube.com/watch?v=Mwp9sWo2o3Q)
+*Demo (1:55): text prompt → verified FreeCAD B-rep solid → 0-token parameter rebuild → standalone macro → Prusa MK4S G-code.*
+
+### By the Numbers (Verified Against Repo)
+
+| Metric | Verified Value | Implementation Detail |
+|---|---|---|
+| **Typed agent tools** | **80 schema tools** (85 handlers; 49 FreeCAD) | Headless FreeCAD/OpenCASCADE modeling & assembly with atomic `.bak` subprocess rollback and `manifold3d` clearance checks |
+| **Tool-schema payload** | **10,336 → 1,846 tokens** (`≤ 1,850` ceiling) | Phase-gated WebSocket agent loop (`0 / 68` offline eval turns over `2,000`; `977`-token minimal local profile) |
+| **Automated test suite** | **1,895 pytest + 8 Playwright E2E** | Blocking CI/CD suite (3 skipped, no live model/GPU required) + AST boundary, incremental dead-code, and coverage gates |
+| **Geometry verification** | **`1e-6` relative tolerance** | Unit-tested B-rep solid volume checks (`1e-9` live vs. macro replay parity) + deterministic DFM & PrusaSlicer dry-run gate |
+| **Parameter rebuilds** | **0 LLM calls** | Recorded Universal CAD IR replays edits, DFM checks, `.3MF` plate packing, blueprints, and BOMs deterministically |
 
 The internal Python package remains `dana` in v1.0 for stability; public branding does not change module imports, CLI entrypoints, or `DANA_*` environment variables.
 
 | | |
 |---|---|
-| **Stack** | Python 3.11 · FastAPI + WebSockets · React/TypeScript (Tauri desktop shell) · FreeCAD (headless `FreeCADCmd`) · Ollama · Jinja2 |
+| **Stack** | Python 3.11 · FastAPI + WebSockets · React/TypeScript (Tauri desktop shell) · FreeCAD (headless `FreeCADCmd`) · `manifold3d` · PrusaSlicer · Ollama · Jinja2 |
 | **Models** | Cloud: DeepSeek (primary), Gemini, OpenRouter, Groq · Local: `qwen2.5-coder:14b` (tools), `qwen2.5vl:7b` (vision) |
-| **Tests** | 1,895 pytest tests passing (3 skipped) in the latest full local run, blocking in CI, no live model or GPU needed · Playwright UI tests against a mock backend · a 12-case live-model benchmark run by hand |
+| **Tests** | 1,895 pytest tests passing (3 skipped) in the latest full local run, blocking in CI · 8 Playwright E2E UI tests against a mock backend · 12-case live-model benchmark |
 
 ---
 
@@ -89,8 +102,8 @@ What a chat session gives you besides the conversation:
 - **Frontend build.** It runs the same `tsc && vite build` that Vercel runs.
 - **Gated deploy.** The Hugging Face sync runs on `workflow_run` only after Build succeeds.
 - **Headless environment isolation** ([`tests/conftest.py`](tests/conftest.py)). Every module-level path into `freecad_output/`, `exports/` or `agent_workspace/` is redirected to the test's `tmp_path` (found by sweeping the loaded modules, so a new one is covered automatically), every per-session registry is cleared before and after each test, and the run fails if the real workspace changed at all. They block mid-test `.env` reloads (a real leak that once overrode test env vars) and force auto-approve and context distillation off. `DANA_HEADLESS=true` and `DANA_OS_DRY_RUN=1` keep FreeCAD's GUI and physical input out of CI. The hand-run scripts (`scripts/run_e2e_cad.py`, `run_kobayashi_maru.py`, ...) use the same sweep through [`scripts/scratch_workspace.py`](scripts/scratch_workspace.py): a temp workspace and scratch session by default, `--keep-artifacts` to keep them.
-- **No live dependencies.** LLM and VLM providers are patched at the call site, and hardware calls (TTS, audio, OS input) go to fakes or dry-run mode. The suite needs no model server, GPU, or API key.
-- **Offline agent evals** ([`tests/evals/`](tests/evals)). Seven canonical CAD tasks run through the real ReAct loop and gates with a scripted model on the mock engine: a primitive plus topology check, a plate with holes and a chamfer, a boolean cut, an assembly's manufacturing verdict (colliding and fixed), a zero-token rebuild, a two-turn edit (UI rebuild between turns, then `update_cad_parameters`) and a sketch build whose OCR misread is fixed for 0 tokens and drawn as a blueprint. Each records turns, the tool-schema token high-water mark per FSM phase, self-correction retries and geometry checks against hand-computed values. Subprocesses and network access are blocked while they run. They're part of pytest (about 5 s); `python scripts/run_offline_evals.py` prints the scorecard. They caught the wrap-up turn after a finished plan offering 10,336 tokens of tool schemas (more than a local model's 8k context); every turn of every phase is now held to the 2,000-token budget (planning 1,521, executing at most 1,850, wrap-up at most 1,795; optional tools fill only to 1,850), and any turn over it fails the suite.
+- **No live dependencies.** LLM and VLM providers are patched at the call site, and OS/hardware calls go to fakes or dry-run mode. The suite needs no model server, GPU, or API key.
+- **Offline agent evals** ([`tests/evals/`](tests/evals)). Seven canonical CAD tasks run through the real ReAct loop and gates with a scripted model on the mock engine: a primitive plus topology check, a plate with holes and a chamfer, a boolean cut, an assembly's manufacturing verdict (colliding and fixed), a zero-token rebuild, a two-turn edit (UI rebuild between turns, then `update_cad_parameters`) and a sketch build whose OCR misread is fixed for 0 tokens and drawn as a blueprint. Each records turns, the tool-schema token high-water mark per FSM phase, self-correction retries and geometry checks against hand-computed values. Subprocesses and network access are blocked while they run. They're part of pytest (about 5 s); `python scripts/run_offline_evals.py` prints the scorecard. They caught the wrap-up turn after a finished plan offering 10,336 tokens of tool schemas (more than a local model's 8k context); every turn of every phase is now held to the 2,000-token budget (observed peaks: planning 1,490 / 1,521, executing 1,846 / 1,850, validating 1,806 / 1,850, wrap-up 1,764 / 1,850; `0 / 68` turns over 2,000), and any turn over it fails the suite.
 - **Live-model benchmark** ([`scripts/live_check.py`](scripts/live_check.py), [`tests/evals/live_cases.py`](tests/evals/live_cases.py)). Twelve parts in three tiers (baseline parts; multi-feature parts such as an enclosure with standoffs, lip and cutout; two- and three-turn revisions such as thickening walls or re-spacing holes while keeping fillets) run through the real loop with a real model, OpenRouter's free tier by default or a local Ollama/OpenAI-compatible server. Every turn is scored by code: each LLM call within the 2,000-token tool budget, the final solids (from the call log) measured for extents, volume, solid count, through-holes, hole sizes and positions in a cross-section and point probes, and STEP/STL exports that FreeCAD reads back as valid solids. Each case also has a scripted reference solution that pytest plays offline, so every assertion is known to be satisfiable. Results go to a table and a JSON report (`reports/live_eval/`). `python scripts/live_check.py --tier 1`; see `--help`. With `--engine freecad` every CAD call runs on real headless FreeCAD, and each turn is scored on the real OpenCASCADE B-rep: valid, closed, single solid, exact volume, and fillets and chamfers present as faces. All 12 reference solutions pass there too, after fixes for three places where the mock had been more lenient than the kernel. On real FreeCAD at $0.00, the free `nemotron-3.5-lightning` passes 2 of 9 smoke runs. The larger free `nemotron-3-ultra-550b-a55b`, now the default, passes 6 of 6. Its full runs scored **9 of 12** (Phase 15), **7 of 12** (Phase 16) and **11 of 24** with two runs per case (Phase 17), where 5 of the 12 cases passed in one run and failed in the other: a single run cannot rank code versions. Pooled, it passes 27 of 48 case runs. The same code and kernel score 2/9 or 6/6 on the same three cases depending on the model. Fully air-gapped on a local Ollama (8 GB GPU, every call on localhost, every prompt within a 5,500-token budget), `qwen2.5-coder:14b` and `:7b` each pass 1 of the 3 smoke cases with the minimal single-part tool profile (977 schema tokens, no planning step) and RC4's face-origin hints (the 7b was 0 of 3 in RC3, where 15 of its 22 failed calls gave hole centres from the plate's corner), while the free cloud model passes the same cases on the same code (2 of 3 in one RC4 run, the third passing on a re-run) ([white paper §5.3](docs/WHITE_PAPER.md); RC1's earlier local figures were mostly cloud calls, corrected there).
 - **Browser tests** ([`tests/e2e/`](tests/e2e)). Playwright drives the real UI against the real server with the mock CAD engine, a scripted model and a throwaway workspace ([`tests/e2e/mock_backend.py`](tests/e2e/mock_backend.py)): streaming, the cost bar, macro export, the BOM popover, a parametric rebuild and a 2D blueprint drawn on the mock engine. Run with `cd frontend && npm run test:e2e` (from PowerShell on Windows).
 
@@ -109,22 +122,17 @@ What a chat session gives you besides the conversation:
 
 ## Architecture
 
-```text
- React/Tauri UI ──WebSocket /ws/chat──▶ FastAPI (dana/api/server.py)
-                                             │
-                                  ReAct loop (dana/core/react_dispatch.py)
-                                  plan → tool call → observe → verify
-                                             │
-              ┌──────────────────────────────┼──────────────────────────────┐
-              ▼                              ▼                              ▼
-     LLM router (llm_router.py)     Tool registry (~90 tools)        Core memory (2k, FIFO)
-     DeepSeek / Gemini / OpenRouter  CAD · vision · web · OS · skills  + session call log
-     / Groq  →  local Qwen fallback          │
-                                             ▼
-                          FreeCAD plugin (dana/plugins/freecad/)
-                          Universal IR → FreeCADCmd (headless)
-                          → .FCStd session doc · STEP/STL/3MF/G-code · .py macro
+```mermaid
+flowchart TD
+    A["Prompt / Orthographic Sketch<br/>React + Tauri UI · WebSocket /ws/chat"] --> B["Phase-Gated Agent Loop<br/>dana/core/react_dispatch.py · 10,336 → 1,846 tokens<br/>Deterministic LLM Router (Cloud / Local Ollama)"]
+    B --> C["Deterministic Python Validator & Resolver<br/>80 Typed Tools · Sketch Constraint Graph · Universal CAD IR"]
+    C --> D["Headless FreeCAD / OpenCASCADE Kernel<br/>Subprocess Isolation · Atomic .bak Rollback · manifold3d Clearance"]
+    D --> E["DFM Gate & Print Readiness<br/>1e-6 Volume Check · Wall / Overhang · PrusaSlicer Dry Run"]
+    E --> F["Verified Deliverables<br/>STEP · STL · 3MF Plates · 2D PDF/SVG/DXF · Costed BOM · PrusaSlicer G-Code · .py Macro"]
+    F -. "Zero-LLM Parametric Rebuild<br/>Parameters UI / REST API → Replay CAD IR (0 tokens)" .-> D
 ```
+
+*Every CAD operation compiles from validated JSON IR (`dana/plugins/freecad/ir.py`) rather than arbitrary LLM-written scripts, and every session call log replays deterministically for zero-token parameter edits and standalone FreeCAD macro export.*
 
 ## Run it locally
 
@@ -153,21 +161,28 @@ DANA_HEADLESS=true DANA_OS_DRY_RUN=1 python -m pytest
 cd frontend && npx playwright install chromium && npm run test:e2e   # UI tests, no FreeCAD or API key (PowerShell on Windows)
 ```
 
-A two-minute walkthrough of the pipeline is scripted in [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md) and recorded on [YouTube](https://youtu.be/Mwp9sWo2o3Q).
+A two-minute walkthrough of the pipeline is scripted in [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md) and recorded on [YouTube](https://www.youtube.com/watch?v=Mwp9sWo2o3Q).
 
 ## Repository map
 
 | Path | What lives there |
 |---|---|
-| `dana/api/` | FastAPI server, WebSocket chat protocol, sessions, model registry |
-| `dana/core/` | ReAct loop, LLM router, model providers, context management |
-| `dana/plugins/freecad/` | FreeCAD engine, universal IR, Jinja2 templates, macro/TechDraw export |
-| `dana/plugins/vision/` | Sketch Constraint Graph, deterministic resolver, OCR cross-check |
-| `dana/plugins/memory/` | Persistent core memory |
+| `dana/api/` | FastAPI server, WebSocket chat protocol, sessions, parametric & manufacturing REST endpoints |
+| `dana/core/` | Phase-gated ReAct loop, deterministic LLM router, model providers, tool profiles, context management |
+| `dana/plugins/freecad/` | Headless FreeCAD engine, Universal CAD IR, Jinja2 templates, parametric rebuild, macro & TechDraw export |
+| `dana/plugins/manufacturing/` | DFM gate, 7 printer profiles, print readiness, `.3MF` plate packing, costed BOM & stability checks |
+| `dana/plugins/hardware/` | PrusaSlicer CLI integration & Moonraker/Klipper printer dispatch |
+| `dana/plugins/vision/` | Sketch Constraint Graph, deterministic ISO 273 resolver, OCR cross-check |
+| `dana/plugins/memory/` | Persistent 2,000-character FIFO core memory |
 | `frontend/` | React + TypeScript UI (Tauri desktop shell) |
-| `tests/` | pytest suite (mirrors the `dana/` layout); `tests/e2e/` Playwright; `tests/evals/` offline agent evals |
-| `docs/` | Architecture notes, design write-ups ([`ARCHITECTURE.md`](ARCHITECTURE.md)), and headless API reference ([`docs/headless_api.md`](docs/headless_api.md)) |
+| `website/` | Static Astro project site (`tolerium.github.io/tolercad/`) |
+| `tests/` | 1,895 pytest tests (`tests/e2e/` Playwright; `tests/evals/` offline & live agent evals) |
+| `docs/` | Architecture notes ([`ARCHITECTURE.md`](ARCHITECTURE.md)), white paper ([`docs/WHITE_PAPER.md`](docs/WHITE_PAPER.md)), headless API ([`docs/headless_api.md`](docs/headless_api.md)) |
 | `examples/` | Runnable zero-LLM headless Python & REST pipeline scripts |
+
+## Author & Links
+
+Built by **Amirhosein Mohaddesi** (Tolerium) — [Project Site](https://tolerium.github.io/tolercad/) · [Repository](https://github.com/tolerium/tolercad) · [GitHub (@AmirMohaddesi)](https://github.com/AmirMohaddesi) · [LinkedIn](https://www.linkedin.com/in/amohaddesi) · [CV (PDF)](https://amirmohaddesi.github.io/CV_Amirhosein.pdf)
 
 ## License
 

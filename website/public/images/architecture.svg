@@ -1,69 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1370" role="img" aria-labelledby="title description">
-  <title id="title">TolerCAD deterministic CAD pipeline</title>
-  <desc id="description">Chat or sketch flows through a typed constraint graph, deterministic Python solver, headless FreeCAD B-Rep, PrusaSlicer DFM gate, and STEP or STL exports with zero-LLM UI edits.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 1400" role="img" aria-labelledby="title description">
+  <title id="title">TolerCAD deterministic AI-to-CAD pipeline</title>
+  <desc id="description">Prompt or sketch flows through a phase-gated WebSocket agent loop, deterministic Python validator and resolver, headless FreeCAD OpenCASCADE kernel with atomic rollback, PrusaSlicer DFM gate, and STEP/STL/3MF/G-code deliverables with zero-LLM parameter rebuild replay.</desc>
   <defs>
     <marker id="arrow" markerWidth="12" markerHeight="12" refX="8" refY="6" orient="auto" markerUnits="strokeWidth">
       <path d="M1 1 9 6 1 11" fill="none" stroke="#147d78" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+    </marker>
+    <marker id="arrow-loop" markerWidth="12" markerHeight="12" refX="8" refY="6" orient="auto" markerUnits="strokeWidth">
+      <path d="M1 1 9 6 1 11" fill="none" stroke="#b15d13" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
     </marker>
     <style>
       .stage { fill: #fbfcfa; stroke: #b8c8c4; stroke-width: 2; }
       .stage-final { fill: #12363a; stroke: #12363a; }
       .number { fill: #147d78; }
       .number-final { fill: #8fd4c9; }
-      .heading { fill: #142a30; font: 700 29px system-ui, sans-serif; }
-      .heading-final { fill: #fff; font: 700 29px system-ui, sans-serif; }
-      .detail { fill: #53676b; font: 400 18px system-ui, sans-serif; }
-      .detail-final { fill: #d3e6e2; font: 400 18px system-ui, sans-serif; }
+      .heading { fill: #142a30; font: 700 26px system-ui, sans-serif; }
+      .heading-final { fill: #fff; font: 700 26px system-ui, sans-serif; }
+      .detail { fill: #53676b; font: 400 17px system-ui, sans-serif; }
+      .detail-final { fill: #d3e6e2; font: 400 17px system-ui, sans-serif; }
+      .meta { fill: #147d78; font: 700 13px Consolas, monospace; letter-spacing: 0.04em; }
+      .meta-final { fill: #8fd4c9; font: 700 13px Consolas, monospace; letter-spacing: 0.04em; }
       .index { fill: #fff; font: 700 17px system-ui, sans-serif; text-anchor: middle; }
       .index-final { fill: #12363a; font: 700 17px system-ui, sans-serif; text-anchor: middle; }
       .flow { fill: none; stroke: #147d78; stroke-width: 3; marker-end: url(#arrow); }
+      .loop { fill: none; stroke: #b15d13; stroke-width: 2.5; stroke-dasharray: 8 6; marker-end: url(#arrow-loop); }
+      .loop-label { fill: #8d4a0f; font: 700 14px Consolas, monospace; }
     </style>
   </defs>
+
   <g>
-    <rect class="stage" x="75" y="50" width="650" height="156" rx="8"/>
-    <circle class="number" cx="127" cy="104" r="20"/>
-    <text class="index" x="127" y="110">1</text>
-    <text class="heading" x="164" y="107">Chat / Sketch</text>
-    <text class="detail" x="164" y="148">Intent enters as a prompt or drawing</text>
+    <rect class="stage" x="45" y="40" width="660" height="162" rx="8"/>
+    <circle class="number" cx="96" cy="96" r="20"/>
+    <text class="index" x="96" y="102">1</text>
+    <text class="heading" x="134" y="99">Prompt / Orthographic Sketch</text>
+    <text class="detail" x="134" y="135">Natural-language spec or drawing enters over /ws/chat</text>
+    <text class="meta" x="134" y="168">REACT + TAURI DESKTOP · HEADLESS CLI / REST API</text>
   </g>
-  <path class="flow" d="M400 212v46"/>
+  <path class="flow" d="M375 206v44"/>
+
   <g>
-    <rect class="stage" x="75" y="270" width="650" height="156" rx="8"/>
-    <circle class="number" cx="127" cy="324" r="20"/>
-    <text class="index" x="127" y="330">2</text>
-    <text class="heading" x="164" y="327">Typed Constraint Graph</text>
-    <text class="detail" x="164" y="368">Callout text is validated before geometry</text>
+    <rect class="stage" x="45" y="260" width="660" height="162" rx="8"/>
+    <circle class="number" cx="96" cy="316" r="20"/>
+    <text class="index" x="96" y="322">2</text>
+    <text class="heading" x="134" y="319">Phase-Gated Agent Loop</text>
+    <text class="detail" x="134" y="355">FSM-gated schemas + deterministic cloud/local routing</text>
+    <text class="meta" x="134" y="388">10,336 → 1,846 TOKENS · 0/68 OVER 2,000 · 977 MINIMAL LOCAL</text>
   </g>
-  <path class="flow" d="M400 432v46"/>
+  <path class="flow" d="M375 426v44"/>
+
   <g>
-    <rect class="stage" x="75" y="490" width="650" height="156" rx="8"/>
-    <circle class="number" cx="127" cy="544" r="20"/>
-    <text class="index" x="127" y="550">3</text>
-    <text class="heading" x="164" y="547">Deterministic Python Solver</text>
-    <text class="detail" x="164" y="588">Code owns dimensions, placement, and checks</text>
+    <rect class="stage" x="45" y="480" width="660" height="162" rx="8"/>
+    <circle class="number" cx="96" cy="536" r="20"/>
+    <text class="index" x="96" y="542">3</text>
+    <text class="heading" x="134" y="539">Deterministic Python Validator</text>
+    <text class="detail" x="134" y="575">Typed JSON IR compiler, ISO 273 solver, no raw LLM scripts</text>
+    <text class="meta" x="134" y="608">80 TYPED TOOLS · SKETCH CONSTRAINT GRAPH · UNIVERSAL CAD IR</text>
   </g>
-  <path class="flow" d="M400 652v46"/>
+  <path class="flow" d="M375 646v44"/>
+
   <g>
-    <rect class="stage" x="75" y="710" width="650" height="156" rx="8"/>
-    <circle class="number" cx="127" cy="764" r="20"/>
-    <text class="index" x="127" y="770">4</text>
-    <text class="heading" x="164" y="767">Headless FreeCAD B-Rep</text>
-    <text class="detail" x="164" y="808">OpenCASCADE rebuilds and verifies the solid</text>
+    <rect class="stage" x="45" y="700" width="660" height="162" rx="8"/>
+    <circle class="number" cx="96" cy="756" r="20"/>
+    <text class="index" x="96" y="762">4</text>
+    <text class="heading" x="134" y="759">FreeCAD / OpenCASCADE Kernel</text>
+    <text class="detail" x="134" y="795">Headless B-rep solids &amp; assemblies with atomic .bak rollback</text>
+    <text class="meta" x="134" y="828">1E-6 VOLUME VERIFICATION · MANIFOLD3D CLEARANCE CHECKS</text>
   </g>
-  <path class="flow" d="M400 872v46"/>
+  <path class="flow" d="M375 866v44"/>
+
   <g>
-    <rect class="stage" x="75" y="930" width="650" height="156" rx="8"/>
-    <circle class="number" cx="127" cy="984" r="20"/>
-    <text class="index" x="127" y="990">5</text>
-    <text class="heading" x="164" y="987">PrusaSlicer DFM Gate</text>
-    <text class="detail" x="164" y="1028">Wall, overhang, build-volume, and slice checks</text>
+    <rect class="stage" x="45" y="920" width="660" height="162" rx="8"/>
+    <circle class="number" cx="96" cy="976" r="20"/>
+    <text class="index" x="96" y="982">5</text>
+    <text class="heading" x="134" y="979">DFM Gate &amp; Print Readiness</text>
+    <text class="detail" x="134" y="1015">Watertightness, min wall, overhang, 7 printers, slicer dry run</text>
+    <text class="meta" x="134" y="1048">PRUSASLICER · 3MF PLATE PACKING · EXPLICIT MACHINE CONFIRM</text>
   </g>
-  <path class="flow" d="M400 1092v46"/>
+  <path class="flow" d="M375 1086v44"/>
+
   <g>
-    <rect class="stage-final" x="75" y="1150" width="650" height="156" rx="8"/>
-    <circle class="number-final" cx="127" cy="1204" r="20"/>
-    <text class="index-final" x="127" y="1210">6</text>
-    <text class="heading-final" x="164" y="1207">STEP / STL + Zero-LLM UI Edits</text>
-    <text class="detail-final" x="164" y="1248">Deliverables stay editable through deterministic rebuilds</text>
+    <rect class="stage-final" x="45" y="1140" width="660" height="176" rx="8"/>
+    <circle class="number-final" cx="96" cy="1196" r="20"/>
+    <text class="index-final" x="96" y="1202">6</text>
+    <text class="heading-final" x="134" y="1199">Verified Manufacturing Deliverables</text>
+    <text class="detail-final" x="134" y="1235">STEP · STL · 3MF Plates · 2D PDF/SVG/DXF · Costed BOM</text>
+    <text class="detail-final" x="134" y="1263">PrusaSlicer G-Code · Standalone Replayable FreeCAD .py Macro</text>
+    <text class="meta-final" x="134" y="1294">EVERY PARAMETER REMAINS EDITABLE AT 0 LLM TOKENS</text>
   </g>
+
+  <path class="loop" d="M705 1228 H812 V781 H715"/>
+  <text class="loop-label" x="790" y="1020" transform="rotate(-90 790 1020)" text-anchor="middle">ZERO-LLM PARAMETER REBUILD (REPLAY CAD IR)</text>
 </svg>

@@ -68,13 +68,13 @@ const parts = [
         <h2>One deterministic path to manufacturing files.</h2>
         <p>The Sketch Constraint Graph carries callout text, not model-invented coordinates. A deterministic resolver validates the dimensions and produces recorded CAD operations.</p>
         <ul class="check-list">
-          <li>FreeCAD / OpenCASCADE validates the solid and exports STEP and STL.</li>
-          <li>The DFM gate checks topology, watertightness, build volume, walls, and overhang.</li>
-          <li>Parameters-panel edits rebuild from the CAD record with zero LLM calls.</li>
+          <li>80 typed tools (49 FreeCAD/OpenCASCADE) compile validated JSON IR with atomic <code>.bak</code> subprocess rollback and <code>manifold3d</code> clearance checks.</li>
+          <li>The DFM gate checks B-rep validity, <code>1e-6</code> solid volume tolerances, watertightness, build volume, walls, overhang, and PrusaSlicer dry runs.</li>
+          <li>Parameters-panel and REST edits replay the recorded CAD IR with zero LLM calls and export standalone FreeCAD <code>.py</code> macros.</li>
         </ul>
       </div>
       <figure class="architecture-figure">
-        <img src={withBase("images/architecture.svg")} alt="TolerCAD deterministic pipeline from chat or sketch to verified STEP and STL" width="800" height="1370" loading="lazy" />
+        <img src={withBase("images/architecture.svg")} alt="TolerCAD deterministic pipeline from prompt or sketch through phase-gated agent loop, Python validator, headless FreeCAD kernel, DFM gate, and STEP/STL/3MF/G-code deliverables with zero-LLM rebuild loop" width="880" height="1400" loading="lazy" />
       </figure>
     </section>
 
