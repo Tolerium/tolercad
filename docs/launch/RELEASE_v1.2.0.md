@@ -1,12 +1,10 @@
-# TolerCAD v1.2.0: headless zero-LLM workflow, a CAD-only repo, and steadier local models
-
-**By Tolerium** · AGPL-3.0 · [`Tolerium/tolercad`](https://github.com/Tolerium/tolercad) · since [v1.1.0](RELEASE_v1.1.0.md)
+**By Tolerium** · AGPL-3.0 · [`Tolerium/tolercad`](https://github.com/Tolerium/tolercad) · since [v1.1.0](https://github.com/Tolerium/tolercad/releases/tag/v1.1.0)
 
 v1.1 gave the UI a print-readiness card and `.3MF` plate packing. v1.2 makes the same deterministic pipeline scriptable without the UI or a model, cuts the repository down to the CAD and manufacturing product, and fixes the argument errors that kept a local 14B model from finishing simple parts. It adds no tool-schema token: the minimal local profile is still 977 of its 1,000-token budget.
 
 ## Highlights
 
-- **Headless, zero-LLM workflow** ([`docs/headless_api.md`](../headless_api.md)). It covers three entry points:
+- **Headless, zero-LLM workflow** ([`docs/headless_api.md`](https://github.com/Tolerium/tolercad/blob/v1.2.0/docs/headless_api.md)). It covers three entry points:
   - **Python.** `dana.plugins.freecad.rebuild` exposes `rebuild_session` and `parameter_table`. A script builds a part, lists its editable parameters, changes one (`0.length` 80 → 90 mm) and rebuilds with 0 LLM calls. It then exports STL and STEP with the DFM report, checks print readiness and packs `.3MF` plates.
   - **REST.** These endpoints need no model:
     - `GET /api/health`
@@ -15,7 +13,7 @@ v1.1 gave the UI a print-readiness card and `.3MF` plate packing. v1.2 makes the
     - `POST /api/manufacturing/pack-plate`
     - `POST /api/manufacturing/export-gcode` (machine-gated)
   - **CLI.** `scripts/print_readiness.py profiles | check | recommend | pack`, plus `scripts/launchers/launch_api_server.py` for a headless server.
-  - Two runnable examples are tested in CI: [`examples/headless_python_pipeline.py`](../../examples/headless_python_pipeline.py) and [`examples/headless_rest_manufacturing.py`](../../examples/headless_rest_manufacturing.py) (`--in-process` runs the REST flow through FastAPI's `TestClient`, so no server is needed). Both write only to their own temp or `--out-dir` workspace, on the real FreeCAD engine and on the mock engine alike.
+  - Two runnable examples are tested in CI: [`examples/headless_python_pipeline.py`](https://github.com/Tolerium/tolercad/blob/v1.2.0/examples/headless_python_pipeline.py) and [`examples/headless_rest_manufacturing.py`](https://github.com/Tolerium/tolercad/blob/v1.2.0/examples/headless_rest_manufacturing.py) (`--in-process` runs the REST flow through FastAPI's `TestClient`, so no server is needed). Both write only to their own temp or `--out-dir` workspace, on the real FreeCAD engine and on the mock engine alike.
 - **Seven bundled printer profiles.** The Prusa MK4S now has a **high-flow 0.4 mm nozzle** profile (`prusa_mk4s_hf`), built from PrusaSlicer 2.9.7's bundled `Original Prusa MK4S HF0.4 nozzle` presets, next to the standard 0.4 mm `prusa_mk4s`.
   - The other five are unchanged: Bambu Lab P1S/X1C, Bambu Lab A1 mini, Voron 2.4 (300 mm), UltiMaker S7 and a generic Marlin bed slinger.
   - The G-code check now also compares the high-flow flag: `M862.1 … F1` and `nozzle_high_flow = 1` must match the selected profile.
@@ -26,7 +24,7 @@ v1.1 gave the UI a print-readiness card and `.3MF` plate packing. v1.2 makes the
   - dead scripts, pre-CAD documents, unused site assets and a legacy vault.
 
   That is **129 files removed** and **20,519 lines net** (`8e79e7d` → `f6e6e3c`), leaving **455 tracked files**. The AST boundary baseline shrank with it: 16 known core → plugin edges, and CI fails on any new one.
-- **Public TolerCAD naming.** User-facing copy now says TolerCAD throughout. The internal Python package is still `dana`, and every `DANA_*` variable is unchanged.
+- **Public TolerCAD naming.** User-facing copy now says TolerCAD throughout. The internal Python package is still `dana`, and every CAD and manufacturing `DANA_*` variable is unchanged (eight removed legacy variables are listed in the Compatibility note below).
 
 ## Local-model reliability (no schema growth)
 
