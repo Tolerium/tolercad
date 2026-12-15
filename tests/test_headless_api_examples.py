@@ -17,8 +17,20 @@ from dana.plugins.freecad.rebuild import (
     rebuild_session,
 )
 from dana.session_context import set_session_id
+from workspace_isolation import snapshot_real_workspace, workspace_changes
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# Runs an example under MockFreeCADEngine on any OS, as Linux CI does:
+# get_cad_engine() only picks the real engine on Windows / the HF Space.
+_FORCE_MOCK_BOOTSTRAP = """
+import runpy, sys
+import dana.platform.factory as factory
+factory.IS_WINDOWS = False
+factory.IS_HF_SPACE = False
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
 def _subprocess_env() -> dict[str, str]:
@@ -111,6 +123,44 @@ def test_example_headless_python_pipeline_subprocess(tmp_path: Path) -> None:
     plate_3mf = Path(data["packing"]["plates"][0]["file_3mf"])
     assert plate_3mf.is_file()
     assert plate_3mf.parent == out_dir.resolve()
+
+
+def test_example_headless_python_pipeline_mock_engine_keeps_repo_workspace_clean(tmp_path: Path) -> None:
+    """Regression: on the mock engine, rebuild_session's lazy import of
+    react_dispatch re-executed dana.plugins.freecad.engine in place, undoing
+    the example's path redirect, so STL/STEP exports and mock meshes landed
+    in the repo's exports/ and freecad_output/ (red Linux CI on 82d52e4)."""
+    out_dir = tmp_path / "py_example_mock_out"
+    before = snapshot_real_workspace()
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _FORCE_MOCK_BOOTSTRAP,
+            str(REPO_ROOT / "examples" / "headless_python_pipeline.py"),
+            "--out-dir",
+            str(out_dir),
+            "--json",
+        ],
+        cwd=str(REPO_ROOT),
+        env={**_subprocess_env(), "PYTHONPATH": str(REPO_ROOT)},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+    assert workspace_changes(before, snapshot_real_workspace()) == []
+    data = json.loads(proc.stdout)
+    assert data["ok"] is True
+    assert data["engine"] == "MockFreeCADEngine"
+    resolved_out = out_dir.resolve()
+    assert Path(data["exports"]["stl"]).parent == resolved_out
+    assert data["exports"]["step"] is not None
+    assert Path(data["exports"]["step"]).parent == resolved_out
+    for plate in data["packing"]["plates"]:
+        assert Path(plate["file_3mf"]).parent == resolved_out
+        assert Path(plate["file_3mf"]).is_file()
 
 
 def test_example_headless_rest_manufacturing_in_process_subprocess() -> None:

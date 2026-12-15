@@ -17,7 +17,7 @@ TolerCAD is a local-first AI-to-CAD pipeline that compiles validated JSON IR int
 |---|---|---|
 | **Typed agent tools** | **80 schema tools** (85 handlers; 49 FreeCAD) | Headless FreeCAD/OpenCASCADE modeling & assembly with atomic `.bak` subprocess rollback and `manifold3d` clearance checks |
 | **Tool-schema payload** | **10,336 → 1,846 tokens** (`≤ 1,850` ceiling) | Phase-gated WebSocket agent loop (`0 / 68` offline eval turns over `2,000`; `977`-token minimal local profile) |
-| **Automated test suite** | **1,895 pytest + 8 Playwright E2E** | Blocking CI/CD suite (3 skipped, no live model/GPU required) + AST boundary, incremental dead-code, and coverage gates |
+| **Automated test suite** | **1,896 pytest + 8 Playwright E2E** | Blocking CI/CD suite (3 skipped, no live model/GPU required) + AST boundary, incremental dead-code, and coverage gates |
 | **Geometry verification** | **`1e-6` relative tolerance** | Unit-tested B-rep solid volume checks (`1e-9` live vs. macro replay parity) + deterministic DFM & PrusaSlicer dry-run gate |
 | **Parameter rebuilds** | **0 LLM calls** | Recorded Universal CAD IR replays edits, DFM checks, `.3MF` plate packing, blueprints, and BOMs deterministically |
 
@@ -27,7 +27,7 @@ The internal Python package remains `dana` in v1.0 for stability; public brandin
 |---|---|
 | **Stack** | Python 3.11 · FastAPI + WebSockets · React/TypeScript (Tauri desktop shell) · FreeCAD (headless `FreeCADCmd`) · `manifold3d` · PrusaSlicer · Ollama · Jinja2 |
 | **Models** | Cloud: DeepSeek (primary), Gemini, OpenRouter, Groq · Local: `qwen2.5-coder:14b` (tools), `qwen2.5vl:7b` (vision) |
-| **Tests** | 1,895 pytest tests passing (3 skipped) in the latest full local run, blocking in CI · 8 Playwright E2E UI tests against a mock backend · 12-case live-model benchmark |
+| **Tests** | 1,896 pytest tests passing (3 skipped) in the latest full local run, blocking in CI · 8 Playwright E2E UI tests against a mock backend · 12-case live-model benchmark |
 
 ---
 
@@ -97,7 +97,7 @@ What a chat session gives you besides the conversation:
 
 **Solution** ([`.github/workflows/build.yml`](.github/workflows/build.yml)):
 
-- **Full pytest suite as a blocking job:** 1,895 tests passed and 3 skipped in the latest full local run (JUnit XML). It runs on Python 3.12 under `xvfb`, with `--strict-markers` and a per-test timeout. Failures are parsed out of the JUnit XML into GitHub `::error` annotations, so they show on the PR without opening the log.
+- **Full pytest suite as a blocking job:** 1,896 tests passed and 3 skipped in the latest full local run (JUnit XML). It runs on Python 3.12 under `xvfb`, with `--strict-markers` and a per-test timeout. Failures are parsed out of the JUnit XML into GitHub `::error` annotations, so they show on the PR without opening the log.
 - **Space smoke test.** It imports `app.py` from the exact payload `deploy/stage_space.sh` ships, with the pinned Gradio version.
 - **Frontend build.** It runs the same `tsc && vite build` that Vercel runs.
 - **Gated deploy.** The Hugging Face sync runs on `workflow_run` only after Build succeeds.
@@ -176,7 +176,7 @@ A two-minute walkthrough of the pipeline is scripted in [`DEMO_SCRIPT.md`](DEMO_
 | `dana/plugins/memory/` | Persistent 2,000-character FIFO core memory |
 | `frontend/` | React + TypeScript UI (Tauri desktop shell) |
 | `website/` | Static Astro project site (`tolerium.github.io/tolercad/`) |
-| `tests/` | 1,895 pytest tests (`tests/e2e/` Playwright; `tests/evals/` offline & live agent evals) |
+| `tests/` | 1,896 pytest tests (`tests/e2e/` Playwright; `tests/evals/` offline & live agent evals) |
 | `docs/` | Architecture notes ([`ARCHITECTURE.md`](ARCHITECTURE.md)), white paper ([`docs/WHITE_PAPER.md`](docs/WHITE_PAPER.md)), headless API ([`docs/headless_api.md`](docs/headless_api.md)) |
 | `examples/` | Runnable zero-LLM headless Python & REST pipeline scripts |
 

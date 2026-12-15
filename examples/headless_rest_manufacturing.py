@@ -41,6 +41,9 @@ if str(REPO_ROOT) not in sys.path:
 
 _ISOLATED_ROOTS = tuple(REPO_ROOT / name for name in ("freecad_output", "exports", "agent_workspace"))
 _PATH_MODULES = (
+    # First: importing react_dispatch re-executes plugin entry modules in
+    # place, resetting their Path globals; it must happen before the redirect.
+    "dana.core.react_dispatch",
     "dana.api.artifacts_registry",
     "dana.api.cad",
     "dana.api.sessions",
@@ -50,6 +53,7 @@ _PATH_MODULES = (
     "dana.plugins.freecad.printability",
     "dana.plugins.freecad.py_export",
     "dana.plugins.manufacturing.bom_exporter",
+    "dana.plugins.memory.core_memory",
 )
 
 
