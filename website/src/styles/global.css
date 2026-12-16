@@ -4,11 +4,11 @@
 
 :root {
   color-scheme: dark;
-  --dana-cyan: #00f0ff;
-  --dana-amber: #ffb000;
-  --dana-ink: #0d1117;
-  --dana-border: #30363d;
-  --dana-panel: #161b22;
+  --dana-cyan: #f97316; /* legacy alias: now signal orange */
+  --dana-amber: #fbbf24;
+  --dana-ink: #111110;
+  --dana-border: #2b2926;
+  --dana-panel: #1a1917;
 }
 
 html {
@@ -17,10 +17,7 @@ html {
 
 body {
   @apply bg-ink-900 text-slate-200 antialiased;
-  background-image:
-    radial-gradient(ellipse 80% 50% at 10% 0%, rgba(0, 240, 255, 0.07), transparent 55%),
-    radial-gradient(ellipse 60% 40% at 95% 5%, rgba(255, 176, 0, 0.05), transparent 50%),
-    linear-gradient(180deg, #0d1117 0%, #010409 100%);
+  background-image: none;
   background-attachment: fixed;
   min-height: 100%;
   /* Stage 9.1 — clear fixed command bar */
@@ -30,8 +27,8 @@ body {
 /* Trace lattice — decorative, no layout cost */
 .trace-grid {
   background-image:
-    linear-gradient(rgba(48, 54, 61, 0.55) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(48, 54, 61, 0.55) 1px, transparent 1px);
+    linear-gradient(rgba(43, 41, 38, 0.55) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(43, 41, 38, 0.55) 1px, transparent 1px);
   background-size: 48px 48px;
   contain: paint;
 }
@@ -102,57 +99,57 @@ body {
 }
 
 .dana-chat__line--user {
-  color: #00f0ff;
+  color: #ff8a4c;
 }
 
 .dana-chat__line--dana {
-  color: #e6edf3;
+  color: #f4f2ee;
 }
 
 .dana-chat__line--system {
-  color: #8b949e;
+  color: #a8a29e;
   font-size: 0.9em;
 }
 
 .dana-chat.is-loading .dana-chat__bar {
-  border-color: rgba(0, 240, 255, 0.65);
+  border-color: rgba(249, 115, 22, 0.65);
 }
 
 .dana-chat.is-loading .dana-chat__input {
-  border-color: rgba(0, 240, 255, 0.45);
+  border-color: rgba(249, 115, 22, 0.45);
 }
 
 /* One Dark / high-contrast code surfaces */
 .dana-code,
 pre.dana-code,
 .dana-terminal-surface {
-  background: #282c34;
-  color: #abb2bf;
-  border: 1px solid #30363d;
+  background: #0c0c0b;
+  color: #d6d3d1;
+  border: 1px solid #2b2926;
   font-family: "JetBrains Mono", ui-monospace, monospace;
 }
 
 .dana-code .tok-comment,
 .dana-terminal-surface .tok-comment {
-  color: #5c6370;
+  color: #78716c;
 }
 .dana-code .tok-keyword,
 .dana-terminal-surface .tok-keyword {
-  color: #c678dd;
+  color: #fb923c;
 }
 .dana-code .tok-string,
 .dana-terminal-surface .tok-string {
-  color: #98c379;
+  color: #34d399;
 }
 .dana-code .tok-fn,
 .dana-terminal-surface .tok-fn {
-  color: #61afef;
+  color: #f4f2ee;
 }
 .dana-code .tok-accent,
 .dana-terminal-surface .tok-accent {
-  color: #00f0ff;
+  color: #ff8a4c;
 }
 .dana-code .tok-warn,
 .dana-terminal-surface .tok-warn {
-  color: #ffb000;
+  color: #fbbf24;
 }

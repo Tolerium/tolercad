@@ -6,17 +6,18 @@ export default {
     extend: {
       colors: {
         ink: {
-          950: "#010409",
-          900: "#0d1117",
-          800: "#161b22",
-          700: "#21262d",
-          600: "#30363d",
+          950: "#0c0c0b",
+          900: "#111110",
+          800: "#1a1917",
+          700: "#22211e",
+          600: "#2b2926",
         },
+        // "teal" is a legacy token name; it now carries the signal-orange accent.
         teal: {
-          DEFAULT: "#00f0ff",
-          soft: "#5ce1ff",
-          dim: "#0891b2",
-          glow: "rgba(0, 240, 255, 0.28)",
+          DEFAULT: "#f97316",
+          soft: "#fb923c",
+          dim: "#c2410c",
+          glow: "rgba(249, 115, 22, 0.28)",
         },
         amber: {
           DEFAULT: "#ffb000",
@@ -28,7 +29,7 @@ export default {
           DEFAULT: "#ffb000",
           soft: "#ffc94d",
           dim: "#9a6700",
-          muted: "#8b949e",
+          muted: "#a8a29e",
         },
       },
       fontFamily: {
@@ -51,8 +52,8 @@ export default {
         ],
       },
       boxShadow: {
-        "teal-glow": "0 0 0 1px rgba(0, 240, 255, 0.35)",
-        "logo-glow": "0 0 0 1px rgba(0, 240, 255, 0.25)",
+        "teal-glow": "0 0 0 1px rgba(249, 115, 22, 0.35)",
+        "logo-glow": "0 0 0 1px rgba(249, 115, 22, 0.25)",
       },
       borderRadius: {
         xl: "2px",
