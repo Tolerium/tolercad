@@ -37,7 +37,9 @@ Workflow: `.github/workflows/deploy_website.yml` — builds on `website/**` push
 
 ## Active Assets
 
-- `public/favicon.svg` — site favicon
+- `public/favicon.ico`, `public/favicon-16x16.png`, `public/favicon-32x32.png` — site favicons (orange "T")
+- `public/apple-touch-icon.png`, `public/icon-192.png`, `public/icon-512.png`, `public/site.webmanifest` — touch and web-app icons
+- `public/images/brand-mark.png` — header logo mark
 - `public/images/og-card.png` — Open Graph / Twitter card image
 - `public/images/architecture.svg` — system architecture diagram
 - `public/images/toler-cad-workspace-parameters.png`, `public/images/toler-cad-dfm-breakdown.png` — product UI screenshots

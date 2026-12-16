@@ -1,4 +1,4 @@
-# TolerCAD — deterministic AI for mechanical CAD and manufacturing
+# <img src="assets/tolercad_icon.png" width="36" height="36" alt="" align="absmiddle"> TolerCAD — deterministic AI for mechanical CAD and manufacturing
 
 [![Build](https://github.com/tolerium/tolercad/actions/workflows/build.yml/badge.svg)](https://github.com/tolerium/tolercad/actions/workflows/build.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)

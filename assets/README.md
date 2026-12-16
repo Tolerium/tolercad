@@ -4,6 +4,7 @@ Canonical desktop / tray / EXE icon files live here:
 
 - `dana_logo.png` — 512×512 squircle master
 - `dana_logo.ico` — multi-resolution 16 / 32 / 48 / 256
+- `tolercad_icon.png` — 256×256 TolerCAD orange "T" (README header; not used by the desktop app)
 
 Regenerate::
 
