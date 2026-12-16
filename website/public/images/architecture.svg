@@ -3,27 +3,28 @@
   <desc id="description">Prompt or sketch flows through a phase-gated WebSocket agent loop, deterministic Python validator and resolver, headless FreeCAD OpenCASCADE kernel with atomic rollback, PrusaSlicer DFM gate, and STEP/STL/3MF/G-code deliverables with zero-LLM parameter rebuild replay.</desc>
   <defs>
     <marker id="arrow" markerWidth="12" markerHeight="12" refX="8" refY="6" orient="auto" markerUnits="strokeWidth">
-      <path d="M1 1 9 6 1 11" fill="none" stroke="#147d78" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+      <path d="M1 1 9 6 1 11" fill="none" stroke="#f97316" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
     </marker>
     <marker id="arrow-loop" markerWidth="12" markerHeight="12" refX="8" refY="6" orient="auto" markerUnits="strokeWidth">
-      <path d="M1 1 9 6 1 11" fill="none" stroke="#b15d13" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+      <path d="M1 1 9 6 1 11" fill="none" stroke="#ff8a4c" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
     </marker>
     <style>
-      .stage { fill: #fbfcfa; stroke: #b8c8c4; stroke-width: 2; }
-      .stage-final { fill: #12363a; stroke: #12363a; }
-      .number { fill: #147d78; }
-      .number-final { fill: #8fd4c9; }
-      .heading { fill: #142a30; font: 700 26px system-ui, sans-serif; }
-      .heading-final { fill: #fff; font: 700 26px system-ui, sans-serif; }
-      .detail { fill: #53676b; font: 400 17px system-ui, sans-serif; }
-      .detail-final { fill: #d3e6e2; font: 400 17px system-ui, sans-serif; }
-      .meta { fill: #147d78; font: 700 13px Consolas, monospace; letter-spacing: 0.04em; }
-      .meta-final { fill: #8fd4c9; font: 700 13px Consolas, monospace; letter-spacing: 0.04em; }
-      .index { fill: #fff; font: 700 17px system-ui, sans-serif; text-anchor: middle; }
-      .index-final { fill: #12363a; font: 700 17px system-ui, sans-serif; text-anchor: middle; }
-      .flow { fill: none; stroke: #147d78; stroke-width: 3; marker-end: url(#arrow); }
-      .loop { fill: none; stroke: #b15d13; stroke-width: 2.5; stroke-dasharray: 8 6; marker-end: url(#arrow-loop); }
-      .loop-label { fill: #8d4a0f; font: 700 14px Consolas, monospace; }
+      /* Option A palette: charcoal #111110/#1a1917, hairline #2b2926, text #f4f2ee/#a8a29e, orange #f97316/#ff8a4c */
+      .stage { fill: #111110; stroke: #2b2926; stroke-width: 2; }
+      .stage-final { fill: rgba(249, 115, 22, 0.12); stroke: #f97316; stroke-width: 2; }
+      .number { fill: #f97316; }
+      .number-final { fill: #f97316; }
+      .heading { fill: #f4f2ee; font: 700 26px system-ui, sans-serif; }
+      .heading-final { fill: #f4f2ee; font: 700 26px system-ui, sans-serif; }
+      .detail { fill: #a8a29e; font: 400 17px system-ui, sans-serif; }
+      .detail-final { fill: #f4f2ee; font: 400 17px system-ui, sans-serif; }
+      .meta { fill: #ff8a4c; font: 700 13px Consolas, monospace; letter-spacing: 0.04em; }
+      .meta-final { fill: #ff8a4c; font: 700 13px Consolas, monospace; letter-spacing: 0.04em; }
+      .index { fill: #111110; font: 700 17px system-ui, sans-serif; text-anchor: middle; }
+      .index-final { fill: #111110; font: 700 17px system-ui, sans-serif; text-anchor: middle; }
+      .flow { fill: none; stroke: #f97316; stroke-width: 3; marker-end: url(#arrow); }
+      .loop { fill: none; stroke: #ff8a4c; stroke-width: 2.5; stroke-dasharray: 8 6; marker-end: url(#arrow-loop); }
+      .loop-label { fill: #a8a29e; font: 700 14px Consolas, monospace; }
     </style>
   </defs>
 
