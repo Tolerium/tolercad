@@ -6,10 +6,12 @@
 
 TolerCAD is a local-first AI-to-CAD pipeline that compiles validated JSON IR into headless FreeCAD/OpenCASCADE B-rep solids and assemblies, STEP/STL/3MF files, 2D blueprints, costed BOMs, standalone replayable macros, and verified PrusaSlicer G-code. Deterministic Python validates every tool call, verifies geometry to `1e-6` relative volume tolerance, and replays parameter edits with zero LLM calls.
 
-**[Live Project Site](https://tolerium.github.io/tolercad/)** · **[Watch 2-Min Demo (YouTube)](https://www.youtube.com/watch?v=Mwp9sWo2o3Q)** · **[Architecture](ARCHITECTURE.md)** · **[White Paper](docs/WHITE_PAPER.md)**
+**[Live Project Site](https://tolerium.github.io/tolercad/)** · **[Watch 51-Second v1.2.0 Demo (YouTube)](https://www.youtube.com/watch?v=IP4--HOX5jo)** · **[Architecture](ARCHITECTURE.md)** · **[White Paper](docs/WHITE_PAPER.md)**
 
-[![TolerCAD 2-minute demo: text prompt to verified FreeCAD solid, 0-token rebuild, and Prusa MK4S G-code](https://img.youtube.com/vi/Mwp9sWo2o3Q/maxresdefault.jpg)](https://www.youtube.com/watch?v=Mwp9sWo2o3Q)
-*Demo (1:55): text prompt → verified FreeCAD B-rep solid → 0-token parameter rebuild → standalone macro → Prusa MK4S G-code.*
+[![TolerCAD v1.2.0 51-second demo: Python rebuild to FreeCAD 1.1 B-rep, .3MF plate and PrusaSlicer 2.9.7 G-code with 0 LLM calls](https://img.youtube.com/vi/IP4--HOX5jo/maxresdefault.jpg)](https://www.youtube.com/watch?v=IP4--HOX5jo)
+*v1.2.0 demo (0:51): headless Python rebuild → real FreeCAD 1.1 B-rep → `.3MF` plate → machine-gated PrusaSlicer 2.9.7 G-code, 0 LLM calls.*
+
+▶ **[3-minute headless Python/CLI tutorial](https://www.youtube.com/watch?v=oSQGgVCEXFg)**: build, rebuild, check print readiness, pack and slice from a script or the command line. (Earlier agent demo, 1:55: [prompt → FreeCAD solid → Prusa MK4S G-code](https://www.youtube.com/watch?v=Mwp9sWo2o3Q).)
 
 ### By the Numbers (Verified Against Repo)
 

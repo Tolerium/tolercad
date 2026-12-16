@@ -5,7 +5,7 @@ Founder/contact: Amirhosein Mohaddesi — [LinkedIn](https://www.linkedin.com/in
 **Media to attach.**
 - **Print photos.** The four are in `website/public/images/prints/` (`t1_mounting_plate_print.jpg`, `t2_cable_clamp_print.jpg`, `t2_enclosure_print.jpg`, `t3_hole_spacing_fillets_print.jpg`; EXIF already stripped).
 - **Architecture card.** `assets/tolercad_architecture_card.png` (1200 × 630; SVG source beside it).
-- **Demo.** The 2-minute video is https://www.youtube.com/watch?v=Mwp9sWo2o3Q. A print-bed clip, if you have one, goes in `C:\Users\Amix\Desktop\TolerCAD_Print_Videos\ready_for_launch\` (kept outside git).
+- **Demo videos (v1.2.0).** 51-second demo: https://www.youtube.com/watch?v=IP4--HOX5jo · 3-minute headless Python/CLI tutorial: https://www.youtube.com/watch?v=oSQGgVCEXFg. On Reddit, X and LinkedIn, upload the local 51 s MP4 (`C:\Users\Amix\Desktop\TolerCAD_Launch_Videos\tolercad_v1.2.0_demo_50s.mp4`) natively and drop the 3-minute YouTube tutorial in the first comment or reply. The earlier 2-minute agent demo (https://www.youtube.com/watch?v=Mwp9sWo2o3Q) stays valid. A print-bed clip, if you have one, goes in `C:\Users\Amix\Desktop\TolerCAD_Print_Videos\ready_for_launch\` (kept outside git).
 
 **Numbers used below** all come from [`RELEASE_v1.2.0.md`](RELEASE_v1.2.0.md), at `2eb93cf`, which gives each one's scope:
 - 1,896 pytest tests passed, 3 skipped; 8/8 Playwright E2E; 5/5 Kobayashi Maru
@@ -47,7 +47,8 @@ The limits, up front:
 
 - Repo and release notes: https://github.com/Tolerium/tolercad
 - Site: https://tolerium.github.io/tolercad/
-- 2-minute demo: https://www.youtube.com/watch?v=Mwp9sWo2o3Q
+- 51-second v1.2.0 demo: https://www.youtube.com/watch?v=IP4--HOX5jo
+- 3-minute headless Python/CLI tutorial: https://www.youtube.com/watch?v=oSQGgVCEXFg
 
 **Founder comment (post right after submitting):**
 
@@ -61,6 +62,10 @@ The part I'd most like feedback on is the local-model path. On a 14B Qwen runnin
 Most of the v1.2 work there is unglamorous. Arithmetic the model writes into JSON (`[40-15.5, 24-15.5]`) is evaluated by a strict numeric parser. A malformed call is retried. A minimal-profile turn that skips a requested fillet gets one nudge. None of it adds a token to the tool schemas.
 
 If you print the benchmark parts, I'd really like your caliper numbers. The STLs, `.3MF` plates and a blank caliper checklist are in `tolercad-print-pack-v1.0.0.zip` on the v1.0.0 release: https://github.com/Tolerium/tolercad/releases/tag/v1.0.0
+
+The 3-minute tutorial walks the zero-LLM path end to end (Python rebuild, readiness, plate packing, the G-code gate, PrusaSlicer check): https://www.youtube.com/watch?v=oSQGgVCEXFg
+
+If your hardware team or print shop is automating headless CAD, DFM checks or G-code pipelines and wants to try a design-partner pilot, feel free to reach out.
 
 ## r/FreeCAD
 
@@ -86,6 +91,10 @@ Honest status:
 - OrcaSlicer, Bambu Studio and Cura imports come after v1.2.0.
 
 Repo: https://github.com/Tolerium/tolercad · Site: https://tolerium.github.io/tolercad/
+
+**Video:** upload the local 51-second MP4 (`C:\Users\Amix\Desktop\TolerCAD_Launch_Videos\tolercad_v1.2.0_demo_50s.mp4`) natively; put the 3-minute tutorial (https://www.youtube.com/watch?v=oSQGgVCEXFg) in the first comment.
+
+**First comment:** 3-minute headless Python/CLI tutorial (real FreeCAD 1.1 + PrusaSlicer 2.9.7, 0 LLM calls): https://www.youtube.com/watch?v=oSQGgVCEXFg
 
 ## r/functionalprint (HOLD: not part of the v1.2.0 wave)
 
@@ -131,19 +140,27 @@ The whole manufacturing side (print readiness, plate packing, G-code gate) has 0
 
 Repo: https://github.com/Tolerium/tolercad · Benchmarks: https://tolerium.github.io/tolercad/benchmarks
 
+**Video:** upload the local 51-second MP4 (`C:\Users\Amix\Desktop\TolerCAD_Launch_Videos\tolercad_v1.2.0_demo_50s.mp4`) natively; put the 3-minute tutorial (https://www.youtube.com/watch?v=oSQGgVCEXFg) in the first comment.
+
+**First comment:** 3-minute tutorial of the zero-LLM headless path (Python + CLI, real FreeCAD 1.1 and PrusaSlicer 2.9.7): https://www.youtube.com/watch?v=oSQGgVCEXFg
+
 ## X
 
-Media for post 1: `assets/tolercad_architecture_card.png`.
+Media for post 1: the local 51-second MP4 (`C:\Users\Amix\Desktop\TolerCAD_Launch_Videos\tolercad_v1.2.0_demo_50s.mp4`), uploaded natively (YouTube copy: https://www.youtube.com/watch?v=IP4--HOX5jo). The architecture card `assets/tolercad_architecture_card.png` is the fallback.
 
 **Post 1:** TolerCAD v1.2: an open-source FreeCAD pipeline where the LLM picks operations and code owns every number. New: a zero-LLM Python/REST/CLI path from part to verified STEP to .3MF plate, which opens and slices cleanly in PrusaSlicer 2.9.7. 1,896 tests, 977-token tool schema for local models. https://github.com/Tolerium/tolercad
 
 **Post 2 (reply):** Honest status: .3MF checked by hand in PrusaSlicer 2.9.7 only; OrcaSlicer, Bambu Studio and Cura come after v1.2.0. No caliper measurements yet, and the v1.2 demo bracket isn't printed. G-code presets: Prusa MK4S 0.4 and HF0.4.
 
+**Post 3 (reply):** 3-minute walkthrough of the headless Python/CLI path, 0 LLM calls, real FreeCAD 1.1 + PrusaSlicer 2.9.7: https://www.youtube.com/watch?v=oSQGgVCEXFg
+
 ## LinkedIn
 
 **Post:**
 
-Media: `assets/tolercad_architecture_card.png`.
+Media: the local 51-second MP4 (`C:\Users\Amix\Desktop\TolerCAD_Launch_Videos\tolercad_v1.2.0_demo_50s.mp4`), uploaded natively (YouTube copy: https://www.youtube.com/watch?v=IP4--HOX5jo). Fallback image: `assets/tolercad_architecture_card.png`.
+
+**First comment:** 3-minute headless Python/CLI tutorial: https://www.youtube.com/watch?v=oSQGgVCEXFg
 
 TolerCAD v1.2 is out. It's my open-source CAD project for mechanical parts. An LLM proposes the operations, and deterministic code owns every dimension, check and print estimate.
 
@@ -161,6 +178,9 @@ The evidence and the limits are both public:
 
 Code and release notes: https://github.com/Tolerium/tolercad
 Product: https://tolerium.github.io/tolercad/
+
+If your hardware team or print shop is automating headless CAD, DFM checks or G-code pipelines and wants to try a design-partner pilot, feel free to reach out.
+
 Founder/contact: Amirhosein Mohaddesi — https://www.linkedin.com/in/amohaddesi/
 
 ## Release commands (PowerShell, repo root)

@@ -448,6 +448,11 @@ h3 {
   text-decoration: underline;
 }
 
+.demo-embed__more {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+
 .product-shot {
   overflow: hidden;
   border: 1px solid var(--line);
