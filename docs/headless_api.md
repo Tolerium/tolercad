@@ -11,11 +11,21 @@ This reference covers TolerCAD's zero-LLM, headless engineering interfaces: the 
   - Print readiness, DFM checks, `.3MF` plate packing, and machine-gated ASCII `.gcode` export run deterministically via `dana/plugins/manufacturing/` using analytical models or an installed slicer (e.g. PrusaSlicer 2.9.7 / OrcaSlicer).
 - **Windows execution note:** Invoke `.venv\Scripts\python.exe` directly rather than `.venv\Scripts\*.exe` console launchers (whose embedded shebangs break if the repository folder is moved or renamed). Run PowerShell (not Git Bash), pass `-Encoding UTF8` when reading/writing UTF-8 files in Windows PowerShell 5.1, and set `$env:PYTHONUTF8 = "0"` before live FreeCAD pytest runs.
 
+### Verify your setup (`tolercad doctor`)
+
+```powershell
+.venv\Scripts\python.exe -m dana doctor           # [OK]/[WARN]/[FAIL] table with copy-paste fixes
+.venv\Scripts\python.exe -m dana doctor --json    # machine-readable: status, checks[] (name, status, version, path, detail, remediation)
+.venv\Scripts\python.exe -m dana doctor --strict  # CI gate: also exit 1 on any [WARN] (e.g. missing PrusaSlicer)
+```
+
+Read-only and deterministic (0 LLM calls, no network): checks Python/TolerCAD versions, a FreeCAD 1.1 headless `FreeCADCmd` probe, PrusaSlicer (OrcaSlicer informational), bundled printer profiles, `DANA_HEADLESS`, and temp/export writability. Exit `0` when required checks (Python, FreeCAD, profiles, temp dir) pass, else `1`. After `pip install -e .` the same command is `tolercad doctor`; from Python, use `dana.doctor.run_doctor()`.
+
 ---
 
 ## 2. Headless CLI
 
-> **Packaging note:** `pyproject.toml` does not currently ship a `[project.scripts]` console entrypoint, and `dana/__main__.py` does not exist yet. Invoke the scripts directly with `.venv\Scripts\python.exe` (Windows) or `python` (Linux/macOS).
+> **Packaging note:** `pyproject.toml` ships one console entrypoint, `tolercad` (`dana.cli:main`, also `python -m dana`), which currently has only the `doctor` subcommand. Invoke the scripts below directly with `.venv\Scripts\python.exe` (Windows) or `python` (Linux/macOS).
 
 ### Print Readiness & Plate Packing (`scripts/print_readiness.py`)
 
