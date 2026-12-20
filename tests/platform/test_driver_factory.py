@@ -29,6 +29,13 @@ def _set_freecadcmd(monkeypatch: pytest.MonkeyPatch, path: str | None) -> None:
     monkeypatch.setattr(engine, "detect_freecadcmd", lambda *_a, **_k: path)
 
 
+@pytest.fixture(autouse=True)
+def _platform_default_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests check the platform defaults, so drop conftest's Linux
+    DANA_CAD_ENGINE=mock pin (and any caller override)."""
+    monkeypatch.delenv(factory.CAD_ENGINE_ENV, raising=False)
+
+
 def test_get_control_plane_resolves_mock_when_hf_space(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(factory, "IS_HF_SPACE", True)
     monkeypatch.setattr(factory, "IS_WINDOWS", True)
@@ -55,9 +62,22 @@ def test_get_control_plane_resolves_mock_on_non_windows_non_mac(
     monkeypatch.setattr(factory, "IS_HF_SPACE", False)
     monkeypatch.setattr(factory, "IS_WINDOWS", False)
     monkeypatch.setattr(factory, "IS_MAC", False)
+    _set_freecadcmd(monkeypatch, None)
 
     assert isinstance(factory.get_control_plane(), MockControlPlane)
     assert isinstance(factory.get_cad_engine(), MockFreeCADEngine)
+
+
+def test_native_linux_uses_real_freecad_engine_when_freecadcmd_is_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(factory, "IS_HF_SPACE", False)
+    monkeypatch.setattr(factory, "IS_WINDOWS", False)
+    monkeypatch.setattr(factory, "IS_MAC", False)
+    _set_freecadcmd(monkeypatch, "/usr/bin/freecadcmd")
+
+    assert isinstance(factory.get_control_plane(), MockControlPlane)
+    assert isinstance(factory.get_cad_engine(), RealFreeCADEngine)
 
 
 def test_get_control_plane_resolves_win32_when_windows_and_not_hf_space(
@@ -75,6 +95,7 @@ def test_get_control_plane_resolves_macos_stub_on_mac(monkeypatch: pytest.Monkey
     monkeypatch.setattr(factory, "IS_HF_SPACE", False)
     monkeypatch.setattr(factory, "IS_WINDOWS", False)
     monkeypatch.setattr(factory, "IS_MAC", True)
+    _set_freecadcmd(monkeypatch, "/Applications/FreeCAD.app/Contents/Resources/bin/FreeCADCmd")
 
     assert isinstance(factory.get_control_plane(), MacOSControlPlane)
     # No macOS CAD driver exists yet — falls back to the mock engine rather

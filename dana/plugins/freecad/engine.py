@@ -730,6 +730,63 @@ def _freecad_subprocess_home() -> str:
         _FREECAD_SUBPROCESS_HOME = home
     return _FREECAD_SUBPROCESS_HOME
 
+# Where distributions install nss_wrapper (Debian/Ubuntu `libnss-wrapper`,
+# Fedora/RHEL `nss_wrapper`).
+_NSS_WRAPPER_LIBS = (
+    "/usr/lib/x86_64-linux-gnu/libnss_wrapper.so",
+    "/usr/lib/aarch64-linux-gnu/libnss_wrapper.so",
+    "/usr/lib64/libnss_wrapper.so",
+    "/usr/lib/libnss_wrapper.so",
+)
+
+
+def _uid_has_passwd_entry() -> bool:
+    if sys.platform == "win32":
+        return True  # no passwd database; FreeCAD's getpwuid path is POSIX-only
+    import pwd
+
+    try:
+        pwd.getpwuid(os.getuid())
+    except KeyError:
+        return False
+    return True
+
+
+def _nss_wrapper_env(home: str) -> dict[str, str]:
+    """Extra FreeCADCmd environment for a uid with no passwd entry.
+
+    FreeCAD 1.1.3 dereferences ``getpwuid(getuid())`` at startup without a
+    NULL check, so FreeCADCmd segfaults (in
+    ``Base::InterpreterSingleton::getPythonPath``) whenever the process runs
+    as a uid missing from /etc/passwd: ``docker run --user "$(id -u)"``, CI
+    runners, OpenShift-style random uids. When nss_wrapper is installed,
+    preload it with a passwd/group file (written into ``home``) that names
+    this uid. Empty when the uid is known or nss_wrapper is absent.
+    """
+    if sys.platform == "win32" or _uid_has_passwd_entry():
+        return {}
+    lib = next((p for p in _NSS_WRAPPER_LIBS if os.path.isfile(p)), None)
+    if lib is None:
+        return {}
+    uid, gid = os.getuid(), os.getgid()
+    passwd, group = os.path.join(home, "nss_passwd"), os.path.join(home, "nss_group")
+    for path, system_file, line in (
+        (passwd, "/etc/passwd", f"tolercad:x:{uid}:{gid}:TolerCAD:{home}:/usr/sbin/nologin\n"),
+        (group, "/etc/group", f"tolercad:x:{gid}:\n"),
+    ):
+        if os.path.isfile(path):
+            continue
+        try:
+            with open(system_file, encoding="utf-8", errors="replace") as fh:
+                base = fh.read()
+        except OSError:
+            base = ""
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(base if not base or base.endswith("\n") else base + "\n")
+            fh.write(line)
+    preload = " ".join(p for p in ((os.environ.get("LD_PRELOAD") or "").strip(), lib) if p)
+    return {"LD_PRELOAD": preload, "NSS_WRAPPER_PASSWD": passwd, "NSS_WRAPPER_GROUP": group}
+
 # FreeCADCmd imports a .py argument as a module and, if that raises, runs the
 # SAME file again as __main__ in the same process (App/Application.cpp
 # processFiles). The second pass starts from the first pass's half-built
@@ -870,6 +927,7 @@ def _run_freecad_script(
             "XDG_CONFIG_HOME": os.path.join(freecad_home, "config"),
             "XDG_DATA_HOME": os.path.join(freecad_home, "data"),
             "XDG_CACHE_HOME": os.path.join(freecad_home, "cache"),
+            **_nss_wrapper_env(freecad_home),
         }
 
     try:

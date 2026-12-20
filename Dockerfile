@@ -38,9 +38,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
     QT_QPA_PLATFORM=offscreen
 
 # PrusaSlicer CLI from the Ubuntu archive; its vendor profiles land in
-# /usr/share/PrusaSlicer/profiles, where dana's slicer adapter looks.
+# /usr/share/PrusaSlicer/profiles, where dana's slicer adapter looks. Its CLI
+# needs no display (no Xvfb). libnss-wrapper: FreeCAD 1.1 segfaults at startup
+# for a uid with no /etc/passwd entry (`docker run --user "$(id -u)"`); dana's
+# FreeCADCmd launcher preloads nss_wrapper for exactly that case.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates prusa-slicer \
+ && apt-get install -y --no-install-recommends ca-certificates prusa-slicer libnss-wrapper \
  && rm -rf /var/lib/apt/lists/* \
  && { prusa-slicer --help > /tmp/prusa-help.txt 2>&1 || true; } \
  && grep -m1 "PrusaSlicer-" /tmp/prusa-help.txt \
@@ -62,14 +65,15 @@ RUN --mount=type=bind,target=/src,rw \
     python -m pip install --no-cache-dir "/src[headless]"
 COPY examples/ /opt/tolercad/examples/
 
-# Runtime: headless, real FreeCAD engine (Linux defaults to the trimesh mock),
-# runtime dirs under a writable /workspace and outputs in /out. Both are
+# Runtime: headless, real FreeCAD engine (explicit; native Linux also picks it
+# whenever freecadcmd is found), runtime dirs under a writable /workspace and
+# outputs in /out. Both are
 # world-writable (sticky, like /tmp) so `docker run --user "$(id -u):$(id -g)"`
 # works with a bind-mounted /out and a read-only input mount.
 ENV DANA_HEADLESS=true \
     DANA_CAD_ENGINE=real \
     DANA_WORKSPACE=/workspace \
-    HOME=/workspace
+    HOME=/tmp
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin tolercad \
  && mkdir -p /workspace /out \
  && chmod 1777 /workspace /out
@@ -78,8 +82,11 @@ WORKDIR /workspace
 VOLUME ["/out"]
 
 # Fail the build, not the first user, if FreeCAD, PrusaSlicer presets or
-# profiles are broken.
-RUN tolercad doctor --strict
+# profiles are broken. Runs against a throwaway workspace: folders it created
+# under /workspace would belong to this uid and block any other `--user`.
+RUN DANA_WORKSPACE=/tmp/tolercad-build-check tolercad doctor --strict \
+ && rm -rf /tmp/tolercad-build-check \
+ && test -z "$(ls -A /workspace)"
 
 ENTRYPOINT ["tolercad"]
 CMD ["doctor"]

@@ -141,7 +141,9 @@ def test_dockerfile_headless_contract() -> None:
     assert re.search(env + r"DANA_WORKSPACE=/workspace\b", text, re.M)
     assert re.search(r"^ENTRYPOINT \[\"tolercad\"\]$", text, re.M)
     assert re.search(r"^CMD \[\"doctor\"\]$", text, re.M)
-    assert re.search(r"^RUN tolercad doctor --strict$", text, re.M), "the build must gate on doctor --strict"
+    assert re.search(r"^RUN DANA_WORKSPACE=/tmp/\S+ tolercad doctor --strict", text, re.M), (
+        "the build must gate on doctor --strict, outside /workspace")
+    assert 'test -z "$(ls -A /workspace)"' in text, "/workspace must ship empty so any --user can write it"
     assert re.search(r"^ARG FREECAD_VERSION=1\.1\.\d+$", text, re.M)
 
 
@@ -151,6 +153,8 @@ def test_dockerfile_uses_only_official_sources() -> None:
     assert "-c conda-forge" in code and "--override-channels" in code
     assert '"freecad=${FREECAD_VERSION}"' in code
     assert re.search(r"apt-get install[^\n]*\bprusa-slicer\b", code)
+    # FreeCAD 1.1 segfaults for a uid with no passwd entry (docker run --user).
+    assert re.search(r"apt-get install[^\n]*\blibnss-wrapper\b", code)
     assert re.search(r"^FROM mambaorg/micromamba:", code, re.M)
     assert re.search(r"^FROM ubuntu:", code, re.M)
     for banned in ("flatpak", "AppImage", "appimage", "curl ", "wget "):

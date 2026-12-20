@@ -38,14 +38,16 @@ class FakeEnv:
         self.presets: dict = {"vendor_ini": str(tmp_path / "PrusaResearch.ini"),
                               "checked": ["prusa_mk4s", "prusa_mk4s_hf"], "missing": []}
         self.commands: list[list[str]] = []
+        self.envs: list[dict[str, str] | None] = []
 
     @staticmethod
     def _touch(path: Path) -> Path:
         path.write_bytes(b"")
         return path
 
-    def run(self, command: list[str], timeout: float) -> tuple[int, str]:
+    def run(self, command: list[str], timeout: float, env: dict[str, str] | None = None) -> tuple[int, str]:
         self.commands.append(command)
+        self.envs.append(env)
         if command[0] == "git":
             return 0, "v1.3.0-test\n"
         if command[-1] == "--version":
@@ -155,6 +157,34 @@ def test_freecad_headless_probe_failure_fails(env: FakeEnv) -> None:
     assert "No module named Part" in fc["detail"]
     assert fc["version"] == "1.1.3"  # still reported from --version
     assert report["exit_code"] == 1
+
+
+def test_freecad_probe_failure_for_unknown_uid_names_nss_wrapper(env: FakeEnv,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    env.probe = {"ok": False, "error": "Program received signal SIGSEGV, Segmentation fault.", "stdout": ""}
+    monkeypatch.setattr(doctor, "_os_key", lambda: "linux")
+    monkeypatch.setattr(doctor, "_uid_has_passwd_entry", lambda: False)
+    monkeypatch.setattr(os, "getuid", lambda: 4242, raising=False)
+    fc = _by_name(doctor.run_doctor())["freecad"]
+    assert fc["status"] == "fail" and "4242" in fc["detail"] and "/etc/passwd" in fc["detail"]
+    assert any("libnss-wrapper" in step for step in fc["remediation"])
+
+
+def test_freecad_version_query_never_touches_the_real_home(env: FakeEnv, monkeypatch: pytest.MonkeyPatch) -> None:
+    """FreeCAD writes ~/.config/FreeCAD etc. on startup; doctor is read-only."""
+    monkeypatch.setattr(doctor, "_os_key", lambda: "linux")
+    monkeypatch.setenv("HOME", "/home/real-user")
+    doctor.run_doctor()
+    version_env = next(e for c, e in zip(env.commands, env.envs, strict=True) if c[-1] == "--version")
+    assert version_env is not None and version_env["HOME"] != "/home/real-user"
+    assert version_env["XDG_CONFIG_HOME"].startswith(version_env["HOME"])
+    assert not Path(version_env["HOME"]).exists()  # throwaway dir already removed
+
+
+def test_freecad_version_query_on_windows_inherits_env(env: FakeEnv, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(doctor, "_os_key", lambda: "windows")
+    doctor.run_doctor()
+    assert next(e for c, e in zip(env.commands, env.envs, strict=True) if c[-1] == "--version") is None
 
 
 def test_freecad_probe_wrong_volume_fails(env: FakeEnv) -> None:

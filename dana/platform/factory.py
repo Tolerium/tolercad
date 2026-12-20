@@ -40,58 +40,38 @@ def get_control_plane() -> BaseControlPlane:
 CAD_ENGINE_ENV = "DANA_CAD_ENGINE"
 
 
-def cad_engine_choice() -> str:
-    """``"real"`` (FreeCADCmd B-rep) or ``"mock"`` (trimesh), as
-    ``get_cad_engine`` will pick it. ``DANA_CAD_ENGINE=real|mock`` overrides
-    the platform default; ``real`` still needs a FreeCADCmd it can find (the
-    Docker image sets it, since Linux otherwise defaults to the mock)."""
-    forced = (os.getenv(CAD_ENGINE_ENV) or "").strip().lower()
-    if forced in {"real", "mock"} or IS_HF_SPACE:
-        if forced == "mock":
-            return "mock"
-        from dana.plugins.freecad.engine import detect_freecadcmd
+def _freecadcmd_found() -> bool:
+    from dana.plugins.freecad.engine import detect_freecadcmd
 
-        return "real" if detect_freecadcmd() else "mock"
+    return bool(detect_freecadcmd())
+
+
+def cad_engine_choice() -> str:
+    """``"real"`` (FreeCADCmd B-rep) or ``"mock"`` (trimesh): the one place
+    ``get_cad_engine`` (and ``tolercad doctor``) decide it.
+
+    1. ``DANA_CAD_ENGINE=mock`` -> mock; ``=real`` -> real if a FreeCADCmd is
+       found, else mock.
+    2. HF Space and native Linux -> real exactly when ``detect_freecadcmd()``
+       finds a binary (apt/conda/AppImage installs land on PATH or in its
+       Linux globs), else the honest mock. RealFreeCADEngine only shells out
+       to that binary; nothing Win32-only is imported at its module scope.
+    3. Windows -> real (a missing binary surfaces as a FreeCADNotFoundError).
+    4. macOS -> mock: the Linux/Windows FreeCADCmd path is untested there.
+    """
+    forced = (os.getenv(CAD_ENGINE_ENV) or "").strip().lower()
+    if forced == "mock":
+        return "mock"
+    if forced == "real" or IS_HF_SPACE or not (IS_WINDOWS or IS_MAC):
+        return "real" if _freecadcmd_found() else "mock"
     return "real" if IS_WINDOWS else "mock"
 
 
 def get_cad_engine() -> BaseCADEngine:
-    if (os.getenv(CAD_ENGINE_ENV) or "").strip().lower() in {"real", "mock"}:
-        if cad_engine_choice() == "real":
-            from dana.platform.win32 import RealFreeCADEngine
-
-            return RealFreeCADEngine()
-        from dana.platform.mock import MockFreeCADEngine
-
-        return MockFreeCADEngine()
-    if IS_HF_SPACE:
-        # packages.txt installs the `freecad` apt package on this Space's
-        # container (see app.py's own _convert_step_to_mesh docstring) —
-        # detect_freecadcmd()'s PATH lookup (dana.plugins.freecad.engine) is
-        # OS-agnostic, and RealFreeCADEngine's actual geometry calls only
-        # ever shell out to that binary (no Win32-only imports at module
-        # scope; the Windows-only bits live in Win32ControlPlane, untouched
-        # here), so this is safe to try before falling back to the mock —
-        # real parametric geometry the moment freecadcmd is actually on
-        # PATH, honest mock output otherwise (e.g. the apt package hasn't
-        # landed yet, or failed to install).
-        from dana.plugins.freecad.engine import detect_freecadcmd
-
-        if detect_freecadcmd():
-            from dana.platform.win32 import RealFreeCADEngine
-
-            return RealFreeCADEngine()
-
-        from dana.platform.mock import MockFreeCADEngine
-
-        return MockFreeCADEngine()
-    if IS_WINDOWS:
+    if cad_engine_choice() == "real":
         from dana.platform.win32 import RealFreeCADEngine
 
         return RealFreeCADEngine()
-    # macOS / other: FreeCADCmd IPC is cross-platform in principle, but
-    # untested off Windows here — fall back to the mock rather than assume
-    # dana.plugins.freecad.engine's binary-discovery globs work unmodified.
     from dana.platform.mock import MockFreeCADEngine
 
     return MockFreeCADEngine()

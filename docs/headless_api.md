@@ -39,7 +39,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
 docker run --rm -v "$PWD/parts:/in:ro" -v "$PWD/out:/out" --entrypoint python tolercad /in/my_script.py
 ```
 
-The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (Linux otherwise defaults to the trimesh mock engine), and `DANA_WORKSPACE=/workspace`, so runtime folders (`agent_workspace/`, `exports/`, `freecad_output/`) are created in a writable `/workspace` rather than next to the installed package. `/workspace` and `/out` accept any `--user`. On Windows PowerShell, use `-v "${PWD}/out:/out"` and drop `--user`. CI: `.github/workflows/docker_headless_ci.yml`.
+The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (explicit; native Linux also auto-selects the real engine whenever `freecadcmd` is found, and `DANA_CAD_ENGINE=mock` forces the trimesh mock), and `DANA_WORKSPACE=/workspace`, so runtime folders (`agent_workspace/`, `exports/`, `freecad_output/`) are created in a writable `/workspace` rather than next to the installed package. `/workspace` and `/out` accept any `--user`; a host uid with no `/etc/passwd` entry in the image (which would crash FreeCAD 1.1) is handled with the bundled `libnss-wrapper`. On Windows PowerShell, use `-v "${PWD}/out:/out"` and drop `--user`. CI: `.github/workflows/docker_headless_ci.yml`.
 
 ---
 

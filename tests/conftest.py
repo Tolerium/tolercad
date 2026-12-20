@@ -5,6 +5,7 @@ Tests live under ``tests/``; the ``dana`` package stays at repo root.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -171,6 +172,19 @@ def _force_auto_approve_off(monkeypatch: pytest.MonkeyPatch) -> None:
     server = sys.modules.get("dana.api.server")
     if server is not None:
         monkeypatch.setattr(server, "_default_auto_approve", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def _pin_linux_cad_engine_to_mock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Native Linux auto-selects RealFreeCADEngine whenever FreeCADCmd is
+    installed (dana.platform.factory.cad_engine_choice). CI runners have no
+    FreeCAD, so the suite was written against the mock there; pin it so a
+    Linux machine with FreeCAD gives the same results. Windows keeps its real
+    default (the live-FreeCAD tests run there), and an explicit
+    DANA_CAD_ENGINE from the caller is respected. Tests of the choice itself
+    delenv this."""
+    if sys.platform != "win32" and not (os.environ.get("DANA_CAD_ENGINE") or "").strip():
+        monkeypatch.setenv("DANA_CAD_ENGINE", "mock")
 
 
 @pytest.fixture(autouse=True)

@@ -21,8 +21,9 @@ from workspace_isolation import snapshot_real_workspace, workspace_changes
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# Runs an example under MockFreeCADEngine on any OS, as Linux CI does:
-# get_cad_engine() only picks the real engine on Windows / the HF Space.
+# Runs an example under MockFreeCADEngine on any OS, as Linux CI (no FreeCAD)
+# does; the caller also sets DANA_CAD_ENGINE=mock so a FreeCAD install on the
+# host can't switch it to the real engine.
 _FORCE_MOCK_BOOTSTRAP = """
 import runpy, sys
 import dana.platform.factory as factory
@@ -143,7 +144,7 @@ def test_example_headless_python_pipeline_mock_engine_keeps_repo_workspace_clean
             "--json",
         ],
         cwd=str(REPO_ROOT),
-        env={**_subprocess_env(), "PYTHONPATH": str(REPO_ROOT)},
+        env={**_subprocess_env(), "PYTHONPATH": str(REPO_ROOT), "DANA_CAD_ENGINE": "mock"},
         capture_output=True,
         text=True,
         timeout=120,

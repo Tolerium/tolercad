@@ -94,6 +94,12 @@ def _cad_engine_choice() -> str:
     return cad_engine_choice()
 
 
+def _uid_has_passwd_entry() -> bool:
+    from dana.plugins.freecad.engine import _uid_has_passwd_entry as known
+
+    return known()
+
+
 def _find_prusaslicer() -> str | None:
     from dana.plugins.manufacturing.slicer_backends import find_prusaslicer
 
@@ -135,11 +141,32 @@ def _find_orcaslicer() -> str | None:
     return find_orcaslicer()
 
 
-def _run(command: list[str], timeout: float) -> tuple[int, str]:
+def _run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> tuple[int, str]:
     """(exit code, stdout + stderr). Raises OSError / TimeoutExpired."""
     proc = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False,
-                          encoding="utf-8", errors="replace")
+                          encoding="utf-8", errors="replace", env=env)
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def _freecad_version(path: str) -> str | None:
+    """``FreeCADCmd --version``, read-only: off Windows FreeCAD writes its
+    first-run config into $HOME/XDG dirs the moment it starts, so give it a
+    throwaway home (and nss_wrapper for a uid with no passwd entry), as the
+    engine's own launcher does."""
+    with tempfile.TemporaryDirectory(prefix="tolercad-doctor-home-") as home:
+        env: dict[str, str] | None = None
+        if _os_key() != "windows":
+            from dana.plugins.freecad.engine import _nss_wrapper_env
+
+            env = {**os.environ, "HOME": home, "XDG_CONFIG_HOME": os.path.join(home, "config"),
+                   "XDG_DATA_HOME": os.path.join(home, "data"), "XDG_CACHE_HOME": os.path.join(home, "cache"),
+                   **_nss_wrapper_env(home)}
+        try:
+            _, out = _run([path, "--version"], _VERSION_TIMEOUT_S, env)
+        except (OSError, subprocess.SubprocessError):
+            return None
+    m = _FREECAD_VERSION_RE.search(out)
+    return m.group(1) if m else None
 
 
 def _git_describe() -> str | None:
@@ -237,21 +264,21 @@ def check_freecad() -> CheckResult:
             f"FreeCAD {required_label} is required for B-rep builds.",
             _freecad_install_steps())
 
-    version: str | None = None
-    try:
-        _, out = _run([path, "--version"], _VERSION_TIMEOUT_S)
-        m = _FREECAD_VERSION_RE.search(out)
-        version = m.group(1) if m else None
-    except (OSError, subprocess.SubprocessError):
-        version = None
-
+    version = _freecad_version(path)
     probe = _run_freecad_probe(_FREECAD_PROBE_SCRIPT, _FREECAD_PROBE_TIMEOUT_S)
     m = _PROBE_RE.search(str(probe.get("stdout") or ""))
     if not probe.get("ok") or not m:
         reason = str(probe.get("error") or probe.get("stderr") or "no probe output").strip().splitlines()
+        detail = f"FreeCADCmd found but the headless probe failed: {reason[-1] if reason else 'unknown error'}"
+        if _os_key() != "windows" and not _uid_has_passwd_entry():
+            return CheckResult(
+                "freecad", FAIL, True, version, path,
+                f"{detail}. This uid ({os.getuid()}) has no /etc/passwd entry, which crashes FreeCAD 1.1 "  # type: ignore[attr-defined]
+                "at startup unless nss_wrapper is installed",
+                ["sudo apt-get install -y libnss-wrapper   # or: sudo dnf install -y nss_wrapper",
+                 "# or run as a user that exists in /etc/passwd (e.g. drop docker run --user)"])
         return CheckResult(
-            "freecad", FAIL, True, version, path,
-            f"FreeCADCmd found but the headless probe failed: {reason[-1] if reason else 'unknown error'}",
+            "freecad", FAIL, True, version, path, detail,
             ["# reinstall FreeCAD 1.1, or point DANA_FREECADCMD_PATH at a working FreeCADCmd", *_freecad_install_steps()])
     version = m.group(1) or version
     volume = float(m.group(2))

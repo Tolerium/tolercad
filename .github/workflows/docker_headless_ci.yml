@@ -67,6 +67,12 @@ jobs:
           print(f"FreeCAD {fc['version']} at {fc['path']}; PrusaSlicer {ps['version']} at {ps['path']}")
           PY
 
+      - name: doctor --strict as a uid with no /etc/passwd entry
+        # FreeCAD 1.1 segfaults at startup for an unknown uid unless dana
+        # preloads nss_wrapper; the pipeline step below also runs as the
+        # runner's uid, which the image does not know.
+        run: docker run --rm --user 4242:4242 tolercad:ci doctor --strict
+
       - name: Headless pipeline inside the container (writes to mounted /out)
         run: |
           mkdir -p out
