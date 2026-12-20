@@ -20,7 +20,7 @@ from dana.plugins.manufacturing import profiles as prof
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REPORT_KEYS = {"schema_version", "tool", "status", "strict", "exit_code", "llm_calls", "network_calls", "checks"}
 CHECK_KEYS = {"name", "status", "required", "version", "path", "detail", "remediation"}
-CHECK_NAMES = ["python", "freecad", "prusaslicer", "orcaslicer", "printer_profiles", "custom_profiles",
+CHECK_NAMES = ["python", "freecad", "cad_engine", "prusaslicer", "orcaslicer", "printer_profiles", "custom_profiles",
                "headless", "temp_dir", "export_dir"]
 
 
@@ -34,6 +34,9 @@ class FakeEnv:
         self.prusa: str | None = str(self._touch(tmp_path / "prusa-slicer-console.exe"))
         self.prusa_help = "PrusaSlicer-2.9.7 based on Slic3r (with GUI support)\n"
         self.orca: str | None = None
+        self.engine = "real"
+        self.presets: dict = {"vendor_ini": str(tmp_path / "PrusaResearch.ini"),
+                              "checked": ["prusa_mk4s", "prusa_mk4s_hf"], "missing": []}
         self.commands: list[list[str]] = []
 
     @staticmethod
@@ -59,6 +62,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeEnv:
     monkeypatch.setattr(doctor, "_run_freecad_probe", lambda script, timeout: fake.probe)
     monkeypatch.setattr(doctor, "_find_prusaslicer", lambda: fake.prusa)
     monkeypatch.setattr(doctor, "_find_orcaslicer", lambda: fake.orca)
+    monkeypatch.setattr(doctor, "_prusa_preset_report", lambda exe: fake.presets)
+    monkeypatch.setattr(doctor, "_cad_engine_choice", lambda: fake.engine)
     monkeypatch.setattr(doctor, "_run", fake.run)
     monkeypatch.setattr(doctor, "_export_dir", lambda: tmp_path / "exports")
     monkeypatch.setenv(prof.PROFILE_DIR_ENV, str(tmp_path / "printer_profiles"))
@@ -179,6 +184,19 @@ def test_crashing_check_is_reported_not_raised(env: FakeEnv, monkeypatch: pytest
     assert report["exit_code"] == 1
 
 
+def test_mock_engine_with_freecad_installed_warns(env: FakeEnv) -> None:
+    env.engine = "mock"
+    report = doctor.run_doctor()
+    ce = _by_name(report)["cad_engine"]
+    assert ce["status"] == "warn" and any("DANA_CAD_ENGINE" in step for step in ce["remediation"])
+    assert report["exit_code"] == 0 and doctor.run_doctor(strict=True)["exit_code"] == 1
+
+
+def test_mock_engine_without_freecad_is_info(env: FakeEnv) -> None:
+    env.engine, env.freecad = "mock", None
+    assert _by_name(doctor.run_doctor())["cad_engine"]["status"] == "info"
+
+
 # --- PrusaSlicer --------------------------------------------------------------
 
 
@@ -208,6 +226,41 @@ def test_prusaslicer_override_to_missing_file_warns(env: FakeEnv, tmp_path: Path
 def test_prusaslicer_unreadable_version_warns(env: FakeEnv) -> None:
     env.prusa_help = "garbage"
     assert _by_name(doctor.run_doctor())["prusaslicer"]["status"] == "warn"
+
+
+def test_prusaslicer_without_vendor_bundle_warns(env: FakeEnv) -> None:
+    env.presets = {"vendor_ini": None, "checked": [], "missing": []}
+    report = doctor.run_doctor()
+    ps = _by_name(report)["prusaslicer"]
+    assert ps["status"] == "warn" and ps["version"] == "2.9.7"
+    assert "vendor profile bundle" in ps["detail"]
+    assert any("DANA_PRUSA_VENDOR_INI" in step for step in ps["remediation"])
+    assert report["exit_code"] == 0 and doctor.run_doctor(strict=True)["exit_code"] == 1
+
+
+def test_prusaslicer_missing_presets_warns(env: FakeEnv) -> None:
+    env.presets = {**env.presets, "missing": ["prusa_mk4s+pla: vendor bundle has no [filament:Generic PLA @PGIS]"]}
+    ps = _by_name(doctor.run_doctor())["prusaslicer"]
+    assert ps["status"] == "warn" and "Generic PLA @PGIS" in ps["detail"]
+
+
+def test_prusa_preset_report_resolves_real_presets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real report against a minimal vendor bundle laid out like a
+    Debian/Ubuntu install (/usr/bin + /usr/share/PrusaSlicer/profiles)."""
+    monkeypatch.delenv("DANA_PRUSA_VENDOR_INI", raising=False)
+    hints = prof.BUNDLED_PRINTERS[0].slicer_hints["prusaslicer"]
+    exe = tmp_path / "usr" / "bin" / "prusa-slicer"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    bundle = tmp_path / "usr" / "share" / "PrusaSlicer" / "profiles" / "PrusaResearch.ini"
+    bundle.parent.mkdir(parents=True)
+    sections = [f"[printer:{hints['printer']}]\nprinter_settings_id = x\n", f"[print:{hints['print']}]\nlayer_height = 0.2\n"]
+    sections += [f"[filament:{name}]\nfilament_type = PLA\n" for name in hints["filaments"].values() if name != "Generic ABS @MK4S"]
+    bundle.write_text("".join(sections), encoding="utf-8")
+    report = doctor._prusa_preset_report(str(exe))
+    assert report["vendor_ini"] == str(bundle.resolve())
+    assert "prusa_mk4s" in report["checked"]
+    assert report["missing"] and all("Generic ABS @MK4S" in m or "prusa_mk4s_hf" in m for m in report["missing"])
 
 
 # --- profiles -----------------------------------------------------------------

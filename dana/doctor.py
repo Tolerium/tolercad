@@ -88,10 +88,45 @@ def _run_freecad_probe(script: str, timeout: float) -> dict[str, Any]:
     return _run_freecad_script(script, timeout=timeout, require_marker=False)
 
 
+def _cad_engine_choice() -> str:
+    from dana.platform.factory import cad_engine_choice
+
+    return cad_engine_choice()
+
+
 def _find_prusaslicer() -> str | None:
     from dana.plugins.manufacturing.slicer_backends import find_prusaslicer
 
     return find_prusaslicer()
+
+
+def _prusa_preset_report(exe: str) -> dict[str, Any]:
+    """Resolve every bundled printer's PrusaSlicer presets against the vendor
+    bundle the slicer adapter will load. ``vendor_ini`` None = no bundle."""
+    from dana.plugins.manufacturing import profiles as prof
+    from dana.plugins.manufacturing.slicer_backends import (
+        PrusaSlicerBackend,
+        SlicerUnavailable,
+        flatten_prusa_config,
+    )
+
+    backend = PrusaSlicerBackend(exe)
+    report: dict[str, Any] = {"vendor_ini": None, "checked": [], "missing": []}
+    for printer in prof.BUNDLED_PRINTERS:
+        hints = dict(printer.slicer_hints.get("prusaslicer") or {})
+        if not hints:
+            continue
+        vendor = backend.vendor_ini(hints)
+        if vendor is None:
+            continue
+        report["vendor_ini"] = str(vendor)
+        for material_id, filament in sorted((hints.get("filaments") or {}).items()):
+            try:
+                flatten_prusa_config(vendor, hints["printer"], hints["print"], filament, 0.20)
+            except SlicerUnavailable as exc:
+                report["missing"].append(f"{printer.id}+{material_id}: {exc}")
+        report["checked"].append(printer.id)
+    return report
 
 
 def _find_orcaslicer() -> str | None:
@@ -136,6 +171,10 @@ def _os_key() -> str:
     return "linux"
 
 
+def _env_assignment(name: str, value: str) -> str:
+    return f'$env:{name} = "{value}"' if _os_key() == "windows" else f'export {name}="{value}"'
+
+
 def _freecad_install_steps() -> list[str]:
     return {
         "windows": [
@@ -165,8 +204,8 @@ def _prusaslicer_install_steps() -> list[str]:
             'export DANA_SLICER_PATH="/Applications/PrusaSlicer.app/Contents/MacOS/PrusaSlicer"',
         ],
         "linux": [
-            "flatpak install -y flathub com.prusa3d.PrusaSlicer   # or the AppImage from prusa3d.com",
-            'export DANA_SLICER_PATH="/path/to/prusa-slicer"',
+            "sudo apt-get install -y prusa-slicer   # Ubuntu 26.04+ ships 2.9.x; older distros: Flathub",
+            'export DANA_SLICER_PATH="$(command -v prusa-slicer)"',
         ],
     }[_os_key()]
 
@@ -231,6 +270,19 @@ def check_freecad() -> CheckResult:
     return CheckResult("freecad", OK, True, version, path, probe_note)
 
 
+def check_cad_engine() -> CheckResult:
+    """Which engine a build gets: a found FreeCADCmd is useless if the
+    platform default (the trimesh mock off Windows) is what runs."""
+    if _cad_engine_choice() == "real":
+        return CheckResult("cad_engine", OK, False, None, None, "RealFreeCADEngine: builds run in FreeCADCmd (B-rep)")
+    if _find_freecadcmd():
+        return CheckResult("cad_engine", WARN, False, None, None,
+                           "MockFreeCADEngine (trimesh) is this platform's default although FreeCADCmd is installed",
+                           [_env_assignment("DANA_CAD_ENGINE", "real")])
+    return CheckResult("cad_engine", INFO, False, None, None,
+                       "MockFreeCADEngine (trimesh fallback): no FreeCADCmd for B-rep builds")
+
+
 def check_prusaslicer() -> CheckResult:
     path = _find_prusaslicer()
     if path and not Path(path).is_file():
@@ -253,7 +305,22 @@ def check_prusaslicer() -> CheckResult:
         return CheckResult("prusaslicer", WARN, False, None, path,
                            "binary found but its --help output names no PrusaSlicer version",
                            _prusaslicer_install_steps())
-    return CheckResult("prusaslicer", OK, False, m.group(1), path, "slicer-verified estimates and G-code export available")
+    version = m.group(1)
+    presets = _prusa_preset_report(path)
+    if presets["vendor_ini"] is None:
+        return CheckResult("prusaslicer", WARN, False, version, path,
+                           "PrusaSlicer runs, but its PrusaResearch.ini vendor profile bundle was not found "
+                           "(looked next to the binary and in <prefix>/share/PrusaSlicer/profiles)",
+                           ["# point TolerCAD at the bundle shipped with your PrusaSlicer install:",
+                            _env_assignment("DANA_PRUSA_VENDOR_INI", "<prusaslicer>/resources/profiles/PrusaResearch.ini")])
+    if presets["missing"]:
+        return CheckResult("prusaslicer", WARN, False, version, path,
+                           f"vendor bundle {presets['vendor_ini']} lacks presets TolerCAD needs: "
+                           f"{'; '.join(presets['missing'])}",
+                           ["# install a newer PrusaSlicer (2.9.x) whose bundle has these presets", *_prusaslicer_install_steps()])
+    return CheckResult("prusaslicer", OK, False, version, path,
+                       f"presets verified for {', '.join(presets['checked'])} ({presets['vendor_ini']}); "
+                       "slicer-verified estimates and G-code export available")
 
 
 def check_orcaslicer() -> CheckResult:
@@ -377,6 +444,7 @@ def check_export_dir() -> CheckResult:
 CHECKS: tuple[Callable[[], CheckResult], ...] = (
     check_python,
     check_freecad,
+    check_cad_engine,
     check_prusaslicer,
     check_orcaslicer,
     check_printer_profiles,

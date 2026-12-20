@@ -271,6 +271,19 @@ def find_prusaslicer() -> str | None:
     return str(installs[0]) if installs else None
 
 
+def prusa_profile_roots(exe: str) -> list[Path]:
+    """Where PrusaSlicer's bundled vendor profiles live, for the binary ``exe``:
+    next to it (Windows install), in the macOS app bundle, or in the
+    distribution data dir (Debian/Ubuntu/Fedora ``/usr/bin/prusa-slicer`` ->
+    ``/usr/share/PrusaSlicer/profiles``)."""
+    base = Path(exe).resolve().parent
+    return [
+        base / "resources" / "profiles",
+        base.parent / "Resources" / "profiles",
+        base.parent / "share" / "PrusaSlicer" / "profiles",
+    ]
+
+
 def _parse_ini_sections(text: str) -> dict[tuple[str, str], dict[str, str]]:
     sections: dict[tuple[str, str], dict[str, str]] = {}
     current: dict[str, str] | None = None
@@ -353,8 +366,11 @@ class PrusaSlicerBackend:
         exe = self.executable
         if not exe:
             return None
-        candidate = Path(exe).resolve().parent / "resources" / "profiles" / f"{hints.get('vendor', 'PrusaResearch')}.ini"
-        return candidate if candidate.is_file() else None
+        name = f"{hints.get('vendor', 'PrusaResearch')}.ini"
+        for root in prusa_profile_roots(exe):
+            if (root / name).is_file():
+                return root / name
+        return None
 
     def _presets(self, printer: PrinterProfile, material: MaterialProfile) -> tuple[dict[str, Any], str] | None:
         hints = dict(printer.slicer_hints.get("prusaslicer") or {})

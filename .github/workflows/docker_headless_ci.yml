@@ -1,0 +1,104 @@
+# Fresh-checkout proof that the headless Docker image works: build it (with
+# layer caching), gate on `tolercad doctor --strict`, then run the real
+# zero-LLM pipeline (FreeCAD 1.1 B-rep -> STEP -> readiness -> .3MF ->
+# machine-gated G-code) inside the container. Nothing is pushed.
+
+name: Docker headless CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "feat/v1.3*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-headless-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-headless:
+    name: Build image, doctor --strict, headless pipeline
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (cached, not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: tolercad:ci
+          cache-from: type=gha,scope=tolercad-headless
+          cache-to: type=gha,scope=tolercad-headless,mode=max
+
+      - name: Default command is `tolercad doctor`
+        run: docker run --rm tolercad:ci
+
+      - name: tolercad doctor --strict --json
+        run: |
+          set +e
+          docker run --rm tolercad:ci doctor --strict --json > doctor.json
+          code=$?
+          set -e
+          cat doctor.json
+          test "$code" -eq 0 || { echo "::error::tolercad doctor --strict exited $code"; exit 1; }
+          python3 - <<'PY'
+          import json
+          report = json.load(open("doctor.json", encoding="utf-8"))
+          checks = {c["name"]: c for c in report["checks"]}
+          assert report["status"] == "ok" and report["exit_code"] == 0, report["status"]
+          assert report["llm_calls"] == 0, report["llm_calls"]
+          fc = checks["freecad"]
+          assert fc["status"] == "ok" and (fc["version"] or "").startswith("1.1."), fc
+          ps = checks["prusaslicer"]
+          assert ps["status"] == "ok" and ps["version"], ps
+          assert checks["cad_engine"]["status"] == "ok", checks["cad_engine"]
+          print(f"FreeCAD {fc['version']} at {fc['path']}; PrusaSlicer {ps['version']} at {ps['path']}")
+          PY
+
+      - name: Headless pipeline inside the container (writes to mounted /out)
+        run: |
+          mkdir -p out
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
+            --entrypoint python tolercad:ci \
+            /opt/tolercad/examples/headless_python_pipeline.py \
+            --out-dir /out --gcode --confirm-machine-match --json > pipeline.json
+          cat pipeline.json
+          ls -la out
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          summary = json.load(open("pipeline.json", encoding="utf-8"))
+          assert summary["ok"] is True
+          assert summary["llm_calls"] == 0, summary["llm_calls"]
+          assert summary["engine"] == "RealFreeCADEngine", summary["engine"]
+          gcode = summary["gcode"] or {}
+          assert gcode.get("ok") is True, gcode
+          out = Path("out")
+          for pattern in ("*.step", "*.3mf", "*.gcode"):
+              files = sorted(out.glob(pattern))
+              assert files and all(f.stat().st_size > 0 for f in files), f"missing/empty {pattern}: {files}"
+              print(pattern, [(f.name, f.stat().st_size) for f in files])
+          PY
+
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-headless-outputs
+          path: |
+            doctor.json
+            pipeline.json
+            out/
+          if-no-files-found: ignore

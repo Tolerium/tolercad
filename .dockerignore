@@ -1,0 +1,47 @@
+# Build context for the headless image (see Dockerfile). Allowlist: deny
+# everything, allow only what `pip install .` and the image need, then
+# re-exclude secrets and local state that can sit inside the allowed folders.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!dana/
+!examples/
+
+# Never in the context, even if an allow rule above would match.
+.git/
+.venv/
+.env*
+**/.env*
+exports/
+agent_workspace/
+freecad_output/
+website/
+logs/
+memory/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/*.db
+**/*.enc
+**/settings.json
+**/model_preferences.json
+.coverage
+htmlcov/
+pytest-report.xml
+coverage.xml
+build/
+dist/
+*.egg-info/
+
+# Local-only (git-ignored) trees inside dana/ on developer machines; a fresh
+# checkout does not have them and the headless path never imports them.
+dana/audio/
+dana/memory/
+dana/prompts/
+dana/services/
+dana/plugins/coder_plugin/
+dana/plugins/web/
+dana/tools/dynamic/

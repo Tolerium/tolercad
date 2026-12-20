@@ -37,7 +37,33 @@ def get_control_plane() -> BaseControlPlane:
     return MockControlPlane()
 
 
+CAD_ENGINE_ENV = "DANA_CAD_ENGINE"
+
+
+def cad_engine_choice() -> str:
+    """``"real"`` (FreeCADCmd B-rep) or ``"mock"`` (trimesh), as
+    ``get_cad_engine`` will pick it. ``DANA_CAD_ENGINE=real|mock`` overrides
+    the platform default; ``real`` still needs a FreeCADCmd it can find (the
+    Docker image sets it, since Linux otherwise defaults to the mock)."""
+    forced = (os.getenv(CAD_ENGINE_ENV) or "").strip().lower()
+    if forced in {"real", "mock"} or IS_HF_SPACE:
+        if forced == "mock":
+            return "mock"
+        from dana.plugins.freecad.engine import detect_freecadcmd
+
+        return "real" if detect_freecadcmd() else "mock"
+    return "real" if IS_WINDOWS else "mock"
+
+
 def get_cad_engine() -> BaseCADEngine:
+    if (os.getenv(CAD_ENGINE_ENV) or "").strip().lower() in {"real", "mock"}:
+        if cad_engine_choice() == "real":
+            from dana.platform.win32 import RealFreeCADEngine
+
+            return RealFreeCADEngine()
+        from dana.platform.mock import MockFreeCADEngine
+
+        return MockFreeCADEngine()
     if IS_HF_SPACE:
         # packages.txt installs the `freecad` apt package on this Space's
         # container (see app.py's own _convert_step_to_mesh docstring) —
@@ -71,4 +97,12 @@ def get_cad_engine() -> BaseCADEngine:
     return MockFreeCADEngine()
 
 
-__all__ = ("IS_HF_SPACE", "IS_MAC", "IS_WINDOWS", "get_cad_engine", "get_control_plane")
+__all__ = (
+    "CAD_ENGINE_ENV",
+    "IS_HF_SPACE",
+    "IS_MAC",
+    "IS_WINDOWS",
+    "cad_engine_choice",
+    "get_cad_engine",
+    "get_control_plane",
+)

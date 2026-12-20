@@ -24,8 +24,12 @@ PROJECT_ROOT: Path = Path(
     os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 ).resolve()
 
-# Runtime workspace is the canonical repository root.
-DANA_WORKSPACE: Path = PROJECT_ROOT
+# Runtime workspace is the canonical repository root, unless DANA_WORKSPACE
+# names another directory: a regular (non-editable) `pip install` puts
+# PROJECT_ROOT inside site-packages, so the Docker image sets /workspace.
+# Package data (TOOLS_JSON, templates, ...) stays under PROJECT_ROOT.
+_WORKSPACE_OVERRIDE = (os.environ.get("DANA_WORKSPACE") or "").strip()
+DANA_WORKSPACE: Path = Path(_WORKSPACE_OVERRIDE).resolve() if _WORKSPACE_OVERRIDE else PROJECT_ROOT
 
 # --- Runtime artifact trees (under CAMGRASPER) ---
 

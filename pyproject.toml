@@ -8,6 +8,28 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "AGPL-3.0-or-later" }
 
+[project.optional-dependencies]
+# What the zero-LLM headless path imports (tolercad doctor, CAD rebuild,
+# STEP/STL export, readiness, .3MF packing, G-code export), measured from
+# examples/headless_python_pipeline.py. The Docker image installs ".[headless]";
+# the desktop app keeps using requirements.txt.
+headless = [
+  "numpy>=1.26",
+  "scipy>=1.11",
+  "trimesh>=4.0.0",
+  "manifold3d>=3,<4",
+  "shapely>=2.0",
+  "networkx>=3.0",
+  "lxml>=4.9",
+  "Pillow>=10.2.0",
+  "fastapi>=0.110",
+  "pydantic>=2,<3",
+  "jinja2>=3.1.0",
+  "requests>=2.31",
+  "PyYAML>=6.0",
+  "typing_extensions>=4.8.0",
+]
+
 [project.scripts]
 tolercad = "dana.cli:main"
 
@@ -18,6 +40,21 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["dana*"]
 exclude = ["tests*", "logs*", "deploy*", "memory*", "website*"]
+
+# Runtime data files a regular (non-editable) install must ship: plugin
+# manifests, tools.json, security policy, model registry, FreeCAD templates.
+[tool.setuptools.package-data]
+# Listed one by one: a glob would also ship untracked local files such as
+# dana/settings.json.
+dana = [
+  "data/models_registry.json",
+  "tools/tools.json",
+  "tools/security_policy.json",
+  "plugins/freecad/manifest.json",
+  "plugins/freecad/templates/*.jinja2",
+  "plugins/manufacturing/manifest.json",
+  "plugins/manufacturing/materials.json",
+]
 
 [tool.ruff]
 target-version = "py311"

@@ -19,7 +19,27 @@ This reference covers TolerCAD's zero-LLM, headless engineering interfaces: the 
 .venv\Scripts\python.exe -m dana doctor --strict  # CI gate: also exit 1 on any [WARN] (e.g. missing PrusaSlicer)
 ```
 
-Read-only and deterministic (0 LLM calls, no network): checks Python/TolerCAD versions, a FreeCAD 1.1 headless `FreeCADCmd` probe, PrusaSlicer (OrcaSlicer informational), bundled printer profiles, `DANA_HEADLESS`, and temp/export writability. Exit `0` when required checks (Python, FreeCAD, profiles, temp dir) pass, else `1`. After `pip install -e .` the same command is `tolercad doctor`; from Python, use `dana.doctor.run_doctor()`.
+Read-only and deterministic (0 LLM calls, no network): checks Python/TolerCAD versions, a FreeCAD 1.1 headless `FreeCADCmd` probe, which CAD engine builds will use, PrusaSlicer with its vendor presets (OrcaSlicer informational), bundled printer profiles, `DANA_HEADLESS`, and temp/export writability. Exit `0` when required checks (Python, FreeCAD, profiles, temp dir) pass, else `1`. After `pip install -e .` the same command is `tolercad doctor`; from Python, use `dana.doctor.run_doctor()`.
+
+### Run with Docker (zero local FreeCAD/PrusaSlicer setup)
+
+The repo's `Dockerfile` builds a headless `linux/amd64` image with FreeCAD 1.1.3 (conda-forge), PrusaSlicer 2.9.x (Ubuntu 26.04 archive), and TolerCAD (`pip install .[headless]`). The build itself fails unless `tolercad doctor --strict` passes.
+
+```bash
+docker build -t tolercad .
+docker run --rm tolercad                                   # = tolercad doctor
+docker run --rm tolercad doctor --strict --json            # CI gate, exit 0/1
+
+# Full zero-LLM pipeline (B-rep -> STEP/STL -> readiness -> .3MF -> machine-gated G-code) into ./out
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
+  --entrypoint python tolercad /opt/tolercad/examples/headless_python_pipeline.py \
+  --out-dir /out --gcode --confirm-machine-match --json
+
+# Your own script, with a read-only input folder
+docker run --rm -v "$PWD/parts:/in:ro" -v "$PWD/out:/out" --entrypoint python tolercad /in/my_script.py
+```
+
+The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (Linux otherwise defaults to the trimesh mock engine), and `DANA_WORKSPACE=/workspace`, so runtime folders (`agent_workspace/`, `exports/`, `freecad_output/`) are created in a writable `/workspace` rather than next to the installed package. `/workspace` and `/out` accept any `--user`. On Windows PowerShell, use `-v "${PWD}/out:/out"` and drop `--user`. CI: `.github/workflows/docker_headless_ci.yml`.
 
 ---
 

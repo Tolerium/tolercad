@@ -330,3 +330,65 @@ def test_gcode_printer_id_parsing() -> None:
     assert S.gcode_printer_id('; foo\n; printer_settings_id = "Voron 2.4"\n') == "Voron 2.4"
     assert S.gcode_printer_id("; nothing here") is None
     assert S.time_label(3600 + 17 * 60) == "1h 17m" and S.time_label(59 * 60) == "59 min"
+
+
+# --- vendor bundle discovery per install layout -------------------------------------------
+
+
+def _bundle_at(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    ini = root / "PrusaResearch.ini"
+    ini.write_text("[vendor]\nname = Prusa Research\n", encoding="utf-8")
+    return ini
+
+
+def _exe_at(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("exe_rel", "bundle_rel"),
+    [
+        # Windows installer / zip: profiles next to the binary.
+        ("PrusaSlicer-2.9.7/prusa-slicer-console.exe", "PrusaSlicer-2.9.7/resources/profiles"),
+        # Debian/Ubuntu/Fedora package (the Docker image): /usr/bin + /usr/share/PrusaSlicer.
+        ("usr/bin/prusa-slicer", "usr/share/PrusaSlicer/profiles"),
+        # macOS app bundle.
+        ("PrusaSlicer.app/Contents/MacOS/PrusaSlicer", "PrusaSlicer.app/Contents/Resources/profiles"),
+    ],
+)
+def test_prusa_vendor_ini_found_for_each_install_layout(tmp_path, monkeypatch, exe_rel, bundle_rel) -> None:
+    monkeypatch.delenv(S.PRUSA_VENDOR_INI_ENV, raising=False)
+    exe = _exe_at(tmp_path / exe_rel)
+    ini = _bundle_at(tmp_path / bundle_rel)
+    found = S.PrusaSlicerBackend(str(exe)).vendor_ini({"vendor": "PrusaResearch"})
+    assert found is not None and found.resolve() == ini.resolve()
+
+
+def test_prusa_vendor_ini_follows_a_symlinked_binary(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv(S.PRUSA_VENDOR_INI_ENV, raising=False)
+    real = _exe_at(tmp_path / "usr" / "bin" / "prusa-slicer")
+    ini = _bundle_at(tmp_path / "usr" / "share" / "PrusaSlicer" / "profiles")
+    link = tmp_path / "usr" / "local" / "bin" / "prusa-slicer"
+    link.parent.mkdir(parents=True)
+    try:
+        link.symlink_to(real)
+    except OSError:
+        pytest.skip("symlinks need extra privileges on this Windows host")
+    assert S.PrusaSlicerBackend(str(link)).vendor_ini({"vendor": "PrusaResearch"}).resolve() == ini.resolve()
+
+
+def test_prusa_vendor_ini_missing_everywhere_is_none(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv(S.PRUSA_VENDOR_INI_ENV, raising=False)
+    exe = _exe_at(tmp_path / "usr" / "bin" / "prusa-slicer")
+    assert S.PrusaSlicerBackend(str(exe)).vendor_ini({"vendor": "PrusaResearch"}) is None
+
+
+def test_prusa_vendor_ini_env_override_wins(tmp_path, monkeypatch) -> None:
+    exe = _exe_at(tmp_path / "usr" / "bin" / "prusa-slicer")
+    _bundle_at(tmp_path / "usr" / "share" / "PrusaSlicer" / "profiles")
+    override = _bundle_at(tmp_path / "custom")
+    monkeypatch.setenv(S.PRUSA_VENDOR_INI_ENV, str(override))
+    assert S.PrusaSlicerBackend(str(exe)).vendor_ini({"vendor": "PrusaResearch"}) == override
