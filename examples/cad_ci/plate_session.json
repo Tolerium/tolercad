@@ -1,0 +1,99 @@
+{
+  "call_log": [
+    {
+      "arguments": {
+        "height": 5.0,
+        "length": 80.0,
+        "name": "Plate",
+        "width": 50.0
+      },
+      "baseline": {},
+      "error": null,
+      "ok": true,
+      "result": {
+        "bounding_box": [
+          0.0,
+          0.0,
+          0.0,
+          80.0,
+          50.0,
+          5.0
+        ],
+        "dimensions": {
+          "height": 5.0,
+          "length": 80.0,
+          "width": 50.0
+        },
+        "geometry": {
+          "height": 5.0,
+          "length": 80.0,
+          "solids": 1,
+          "volume": 19999.999999999996,
+          "width": 50.0
+        },
+        "gui_shown": false,
+        "name": "Plate",
+        "ok": true,
+        "placement": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "type": "Part::Box"
+      },
+      "timestamp": 0.0,
+      "tool_id": "create_freecad_box"
+    },
+    {
+      "arguments": {
+        "extent": 5.0,
+        "face": "top",
+        "name": "PlateWithHole",
+        "object_name": "Plate",
+        "operation": "cut",
+        "radius": 5.0,
+        "shape": "circle",
+        "u": 0.0,
+        "v": 0.0
+      },
+      "baseline": {},
+      "error": null,
+      "ok": true,
+      "result": {
+        "bounding_box": [
+          0.0,
+          0.0,
+          0.0,
+          80.0,
+          50.0,
+          5.0
+        ],
+        "dimensions": {
+          "extent": 5.0,
+          "face": "top",
+          "operation": "cut",
+          "shape": "circle",
+          "u": 0.0,
+          "v": 0.0
+        },
+        "geometry": {
+          "height": 5.0,
+          "length": 80.0,
+          "solids": 1,
+          "volume": 19607.300918301273,
+          "width": 50.0
+        },
+        "gui_shown": false,
+        "name": "PlateWithHole",
+        "ok": true,
+        "operation": "cut",
+        "type": "Part::Cut"
+      },
+      "timestamp": 0.0,
+      "tool_id": "create_freecad_feature_on_face"
+    }
+  ],
+  "description": "80 x 50 x 5 mm mounting plate with a centred R5 through-hole (built on FreeCAD 1.1)",
+  "format": "tolercad-call-log",
+  "version": 1
+}

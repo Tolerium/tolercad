@@ -1,0 +1,43 @@
+# CAD CI with `tolercad batch`
+
+Run TolerCAD on every pull request: rebuild a parametric part per row of a variant table, check printability or CNC/metal DFM, and publish a manifest with SHA-256 hashes for every file it writes. No LLM calls and no API keys.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `plate_session.json` | A saved TolerCAD parametric session: an 80 × 50 × 5 mm plate with a centred R5 through-hole, built on FreeCAD 1.1. Any session saved by TolerCAD (`agent_workspace/data/sessions/<id>.json`) works the same way. |
+| `variants.csv` | Three plate sizes. `variant_id` names each variant's output folder. Other columns are parameter ids from the session's Parameters table (`0.length` is the length of call 0, `1.radius` the hole radius of call 1). A blank cell keeps the session's value. |
+| `cad-ci-workflow.yml` | A GitHub Actions workflow. Copy it to `.github/workflows/cad-ci.yml`. |
+
+## Run it locally
+
+```powershell
+tolercad batch --session examples/cad_ci/plate_session.json --variants examples/cad_ci/variants.csv --out out/variants --pack
+tolercad batch --step-dir path/to/step --process cnc_3axis_aluminum --out out/cnc
+```
+
+`tolercad batch` exits with one of three codes:
+
+- **0** when every variant passes (warnings are allowed unless you pass `--strict`).
+- **1** when a variant fails DFM or errors.
+- **2** when the input is invalid, or FreeCAD is missing. In that case nothing is built.
+
+## Use it in your repository
+
+1. Put your session and variant table in `cad/` as `cad/plate_session.json` and `cad/variants.csv`. Put any STEP files to check in `cad/step/`.
+2. Copy `cad-ci-workflow.yml` to `.github/workflows/cad-ci.yml`. Set `TOLERCAD_REF` to the TolerCAD release you want to pin.
+3. Open a pull request. The job:
+   - builds the TolerCAD image from the official source;
+   - runs both batches;
+   - appends each `manifest.md` to the job summary;
+   - uploads `out/` (STEP/STL/.3mf, DFM reports and both manifests) as the `tolercad-cad-ci` artifact.
+
+   The job fails if either batch exits non-zero.
+
+To post the manifest as a PR comment, uncomment the `gh pr comment` step and grant `pull-requests: write`.
+
+## Safety
+
+- **CNC and metal LPBF never get G-code.** Even with `--gcode --i-confirm-machine-match`, a batch writes only the STEP file and the DFM report, records the refusal, and exits 1.
+- **FFF G-code is opt-in and machine-gated.** It needs `--gcode --i-confirm-machine-match`. The G-code is deleted if the slicer's header does not name the selected printer.

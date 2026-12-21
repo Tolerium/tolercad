@@ -1,0 +1,110 @@
+# TolerCAD "CAD CI": copy to .github/workflows/cad-ci.yml in your hardware repo.
+#
+# On every pull request it builds the TolerCAD headless image (FreeCAD 1.1 +
+# PrusaSlicer, from the official TolerCAD source), then:
+#   1. rebuilds cad/plate_session.json once per row of cad/variants.csv
+#      (STEP + STL + .3mf per variant, FFF print-readiness check), and
+#   2. runs the B-rep CNC DFM check on every STEP file under cad/step/.
+# Each batch writes manifest.json (SHA-256 of every artifact) and manifest.md;
+# both manifests go to the job summary and every output is uploaded as a build
+# artifact. 0 LLM calls, no network inside the container, no API keys.
+#
+# Exit codes of `tolercad batch`: 0 pass, 1 a variant failed DFM / errored (or
+# warned with --strict), 2 bad input or config. The job fails on anything but 0,
+# after the summary and artifacts are published.
+
+name: CAD CI
+
+on:
+  pull_request:
+    paths: ["cad/**", ".github/workflows/cad-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cad-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pin TolerCAD to a release tag (or a commit SHA) for reproducible manifests.
+  TOLERCAD_REF: v1.3.0
+  IMAGE: tolercad:ci
+
+jobs:
+  cad-ci:
+    name: Parametric batch + CNC DFM
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build the TolerCAD image (official source, cached, not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: https://github.com/Tolerium/tolercad.git#${{ env.TOLERCAD_REF }}
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=tolercad-${{ env.TOLERCAD_REF }}
+          cache-to: type=gha,scope=tolercad-${{ env.TOLERCAD_REF }},mode=max
+
+      - name: tolercad doctor --strict
+        run: docker run --rm "$IMAGE" doctor --strict
+
+      - name: Parametric variants (FFF readiness + .3mf plates)
+        id: variants
+        run: |
+          mkdir -p out
+          set +e
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo "$IMAGE" \
+            batch --session cad/plate_session.json --variants cad/variants.csv \
+                  --process fff --printer prusa_mk4s --material pla --pack \
+                  --out out/variants
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: CNC DFM on committed STEP files
+        id: cnc
+        if: hashFiles('cad/step/**') != ''
+        run: |
+          set +e
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo "$IMAGE" \
+            batch --step-dir cad/step --process cnc_3axis_aluminum --out out/cnc
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Publish manifests to the job summary
+        if: always()
+        run: |
+          for m in out/variants/manifest.md out/cnc/manifest.md; do
+            if [ -f "$m" ]; then cat "$m" >> "$GITHUB_STEP_SUMMARY"; echo >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+
+      - name: Upload manifests and artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tolercad-cad-ci
+          path: out/
+          if-no-files-found: warn
+
+      # Optional: post the variants manifest as a PR comment. Needs
+      # `permissions: pull-requests: write` above, and does not work for PRs
+      # from forks (their token is read-only).
+      # - name: Comment manifest on the PR
+      #   if: always() && github.event_name == 'pull_request'
+      #   env:
+      #     GH_TOKEN: ${{ github.token }}
+      #   run: gh pr comment "${{ github.event.pull_request.number }}" --body-file out/variants/manifest.md
+
+      - name: Fail on any non-zero batch exit
+        if: always()
+        run: |
+          echo "variants exit: ${{ steps.variants.outputs.code }}, cnc exit: ${{ steps.cnc.outputs.code || 'skipped' }}"
+          test "${{ steps.variants.outputs.code }}" = "0"
+          test -z "${{ steps.cnc.outputs.code }}" || test "${{ steps.cnc.outputs.code }}" = "0"

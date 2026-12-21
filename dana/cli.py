@@ -5,6 +5,9 @@ Subcommands:
     dfm      B-rep DFM pre-flight of a STEP part for 3-axis CNC or metal LPBF
              (see ``dana.plugins.manufacturing.process_dfm``). G-code for
              these processes is always refused.
+    batch    Rebuild a parametric session across a variant table, or DFM-check
+             a folder of STEP files, writing manifest.json / manifest.md (see
+             ``dana.plugins.manufacturing.batch``).
 """
 
 from __future__ import annotations
@@ -48,6 +51,33 @@ def _build_parser() -> argparse.ArgumentParser:
                      help="request G-code: always refused for CNC / metal processes (exit 1)")
     dfm.add_argument("--i-confirm-machine-match", dest="confirm_machine_match", action="store_true",
                      help="accepted for symmetry with FFF export; does NOT unlock CNC / metal G-code")
+
+    batch = sub.add_parser(
+        "batch",
+        help="rebuild a parametric session per variant, or DFM-check a folder of STEP files, with a manifest",
+        description="Deterministic batch build: 0 LLM calls, no network. Writes variants/<id>/ plus manifest.json "
+        "(SHA-256 of every artifact) and manifest.md under --out. Exit 0 when every variant passes (or warns "
+        "without --strict), 1 when one fails, errors or warns under --strict (or G-code is requested for CNC / "
+        "metal), 2 on invalid input or when FreeCAD is missing.",
+    )
+    batch.add_argument("--session", help="saved session JSON (or a CAD call-log JSON) to rebuild per variant")
+    batch.add_argument("--variants", help="variant table: .csv (variant_id,<param id>,...) or .json")
+    batch.add_argument("--step-dir", help="folder of .step / .stp files to DFM-check (searched recursively)")
+    batch.add_argument("--step", action="append", default=[], help="one STEP file to DFM-check; repeatable")
+    batch.add_argument("--out", required=True, help="output folder (empty, new, or a previous batch output)")
+    batch.add_argument("--process", help="fff (default for --session), cnc_3axis_aluminum or metal_lpbf_316l")
+    batch.add_argument("--printer", help="FFF printer profile id (default prusa_mk4s)")
+    batch.add_argument("--material", help="FFF material profile id (default pla)")
+    batch.add_argument("--layer-height", type=float, default=0.2, help="FFF layer height in mm (default 0.2)")
+    batch.add_argument("--axis", default="+z", help="CNC tool axis / LPBF build direction (default +z)")
+    batch.add_argument("--pack", action="store_true", help="FFF: also write a .3mf build plate per variant")
+    batch.add_argument("--gcode", action="store_true",
+                       help="FFF: also slice machine-gated G-code (needs --i-confirm-machine-match); "
+                       "always refused for CNC / metal")
+    batch.add_argument("--i-confirm-machine-match", dest="confirm_machine_match", action="store_true",
+                       help="confirm the FFF printer, nozzle and material match your physical machine")
+    batch.add_argument("--strict", action="store_true", help="also exit 1 when any variant warns")
+    batch.add_argument("--json", action="store_true", help="print manifest.json instead of the text summary")
     return parser
 
 
@@ -101,6 +131,28 @@ def _run_dfm(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     return int(report["exit_code"])
 
 
+def _run_batch(args: argparse.Namespace) -> int:
+    from dana.plugins.manufacturing import batch
+
+    try:
+        result = batch.run_batch(
+            args.out, session=args.session, variants=args.variants, step_dir=args.step_dir, steps=args.step,
+            process=args.process, printer=args.printer, material=args.material, layer_height_mm=args.layer_height,
+            pack=args.pack, gcode=args.gcode, confirm_machine_match=args.confirm_machine_match, strict=args.strict,
+            axis=args.axis,
+        )
+    except batch.BatchInputError as exc:
+        if args.json:
+            print(json.dumps({"schema_version": batch.SCHEMA_VERSION, "tool": "tolercad batch", "status": "error",
+                              "exit_code": batch.EXIT_INPUT, "llm_calls": 0, "error": str(exc)}, indent=2))
+        else:
+            print(f"tolercad batch: error: {exc}", file=sys.stderr)
+        return batch.EXIT_INPUT
+    print(json.dumps(result.manifest, indent=2, sort_keys=True, ensure_ascii=False) if args.json
+          else batch.format_text(result))
+    return result.exit_code
+
+
 def _join_axis(argv: list[str]) -> list[str]:
     """``--axis -z`` as ``--axis=-z``: argparse would read ``-z`` as an option."""
     out: list[str] = []
@@ -126,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
         return int(report["exit_code"])
     if args.command == "dfm":
         return _run_dfm(args, parser)
+    if args.command == "batch":
+        return _run_batch(args)
     return 2  # unreachable: argparse rejects unknown subcommands
 
 

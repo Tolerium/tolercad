@@ -385,6 +385,19 @@ def _prepare(
         return {"ok": False, "error": str(exc)}
 
 
+def validate_overrides(
+    records: list[CadCallRecord],
+    overrides: dict[str, Any],
+    geometry_tool_ids: frozenset[str] = DEFAULT_REBUILD_GEOMETRY_TOOLS,
+) -> str | None:
+    """Why ``overrides`` cannot be rebuilt from ``records`` (unknown id, bad
+    value, unreplayable log), or None. The exact checks ``rebuild`` and
+    ``rebuild_session`` run, without running FreeCAD: batch callers use it to
+    reject a bad variant table before building anything."""
+    prepared = _prepare(records, overrides, geometry_tool_ids)
+    return str(prepared["error"]) if "error" in prepared else None
+
+
 def _patched_records(
     records: list[CadCallRecord], applied: dict[tuple[int, str], float], original: dict[tuple[int, str], float]
 ) -> list[CadCallRecord]:
@@ -594,4 +607,5 @@ __all__ = (
     "rebuild_mock",
     "rebuild_session",
     "respace_centres",
+    "validate_overrides",
 )

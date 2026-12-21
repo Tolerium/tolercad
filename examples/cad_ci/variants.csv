@@ -1,0 +1,4 @@
+variant_id,0.length,0.width,0.height,1.radius,1.extent
+plate_small,60,40,4,3,4
+plate_medium,80,50,5,5,5
+plate_large,120,70,6,6,6

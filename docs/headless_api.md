@@ -71,6 +71,41 @@ The Python API is `dana.plugins.manufacturing.process_dfm.analyze_step(path, pro
 
 **G-code export: BLOCKED (STEP + DFM report only).** TolerCAD never generates CNC toolpaths or metal-laser G-code, even with `--i-confirm-machine-match`. Hand the `.STEP` and the DFM report to a machine shop, or load them into certified CAM or build-prep software (Mastercam, Fusion CAM, EOSPRINT, Magics).
 
+### Batch Builds & Manufacturing Manifest (`tolercad batch`)
+
+```powershell
+# rebuild a saved parametric session once per variant row (real FreeCAD 1.1, 0 LLM calls)
+tolercad batch --session session.json --variants variants.csv --out out --pack
+tolercad batch --session session.json --variants variants.json --out out --process cnc_3axis_aluminum --strict
+tolercad batch --session session.json --variants variants.csv --out out --printer prusa_mk4s_hf --gcode --i-confirm-machine-match
+# DFM-check every STEP file under a folder (recursive), or listed files
+tolercad batch --step-dir cad/step --process metal_lpbf_316l --out out --json
+tolercad batch --step a.step --step b.stp --process cnc_3axis_aluminum --out out
+```
+
+- **Session:** a session saved by TolerCAD (`agent_workspace/data/sessions/<id>.json`, which keeps its CAD call log under `state.call_log`), `{"call_log": [...]}`, or a bare call-log list.
+- **Variants:**
+  - CSV: a `variant_id` column plus one column per parameter id (`0.length`, `1.radius`, as in the Parameters tab / `GET /api/parametric/{id}`). A blank cell keeps the session's value.
+  - JSON: a list, or `{"variants": [...]}`, of `{"variant_id": "...", "0.length": 90}` or `{"variant_id": "...", "overrides": {...}}`.
+  - Every row is checked with the rebuild's own validation before anything is built. An unknown id, a non-number, a value of 0 or less, or a duplicate or unsafe `variant_id` exits `2` and names the row.
+- **Per variant:** each variant is rebuilt from the call log into a fresh document (`rebuild_session`) and exported, then checked:
+  - FFF: STEP, STL, `.3mf` with `--pack`, and G-code with `--gcode --i-confirm-machine-match`, which goes through the same machine-gated `export_gcode`; plus the print-readiness status, including the slicer estimate.
+  - CNC / metal: STEP plus `dfm_report.json`, checked by the Slice 2A B-rep profile (`evaluate_facts`).
+  - Bounding box and volume come from the exported STEP's exact B-rep.
+  - Output goes to `--out/variants/<variant_id>/`.
+- **Isolation:** a variant that fails to rebuild, export or analyse is recorded as `error` and the batch continues.
+- **`manifest.json`** (`schema_version: 1`):
+  - top level: `tool`, `llm_calls: 0`, `engine` (FreeCADCmd version), `process`, `printer` / `material` / `layer_height_mm` (FFF), `inputs[]` (SHA-256 of the session, variant table or STEP inputs), `parameters` (editable ids, labels, base values), `summary` (`total`, `passed`, `warned`, `failed`, `errored`), `gcode` policy, `exit_code`;
+  - `variants[]`: `variant_id`, applied `parameters`, `status`, `bbox_mm`, `size_mm`, `volume_mm3`, `dfm` counts and issues, or `readiness` + `slicer`, and `artifacts[]` (`path`, `bytes`, `sha256`).
+- **`manifest.md`:** a GitHub-ready table (variant, parameters, size, volume, status, key warnings or failures, artifact paths with 12-character SHA-256 prefixes) to paste into a PR or `$GITHUB_STEP_SUMMARY`.
+- **Reproducible:** the manifest has no timestamps and no absolute paths. STEP header and `.3mf` entry timestamps are fixed to `SOURCE_DATE_EPOCH` (default 0; `.3mf` entries cannot go below 1980), so identical inputs give byte-identical STEP, STL, `.3mf` and manifests. G-code keeps the slicer's own header timestamp.
+- **Exit codes:**
+  - `0`: all variants pass (warnings are allowed without `--strict`).
+  - `1`: a variant failed or errored, warned with `--strict`, or `--gcode` was requested for CNC / metal. That request is refused, with STEP + DFM report only.
+  - `2`: invalid input or configuration, or FreeCADCmd not found. Nothing is built.
+- **Python API:** `dana.plugins.manufacturing.batch.run_batch(out_dir, session=..., variants=..., process="fff", ...)` or `run_batch(out_dir, step_dir=..., process="cnc_3axis_aluminum")` returns `BatchResult(manifest, exit_code, ...)`. It raises `BatchInputError` for exit-2 cases.
+- **GitHub Actions:** see [`examples/cad_ci/`](../examples/cad_ci/README.md) for a copy-paste "CAD CI" workflow that runs both modes in the TolerCAD Docker image on every PR, publishes `manifest.md` to the job summary, and uploads all outputs.
+
 ### Print Readiness & Plate Packing (`scripts/print_readiness.py`)
 
 ```powershell
