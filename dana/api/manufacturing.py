@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api/manufacturing", tags=["manufacturing"])
 MESH_SUFFIXES = (".stl", ".glb", ".obj", ".3mf")
 LAYER_HEIGHTS_MM = (0.12, 0.20, 0.28)
 _GCODE_STATUS = {"unconfirmed": 400, "bad_request": 400, "no_slicer": 503,
-                 "slicer_failed": 502, "machine_mismatch": 502}
+                 "slicer_failed": 502, "machine_mismatch": 502, "process_gcode_refused": 422}
 
 
 class ReadinessRequest(BaseModel):
@@ -168,6 +168,11 @@ def pack_plate(req: PackRequest) -> dict[str, Any]:
 
 @router.post("/export-gcode")
 def export_gcode(req: GcodeRequest) -> dict[str, Any]:
+    from dana.plugins.manufacturing.process_dfm import gcode_refusal
+
+    refused = gcode_refusal(req.printer_id) or gcode_refusal(req.material_id)
+    if refused is not None:  # CNC / metal: never, confirmed or not
+        raise HTTPException(status_code=_GCODE_STATUS[refused["code"]], detail=refused["error"])
     if req.confirm_machine_match is not True:
         raise HTTPException(status_code=400, detail=packer.CONFIRM_MESSAGE)
     source = _session_mesh(req.session_id, req.filename)

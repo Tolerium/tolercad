@@ -476,10 +476,20 @@ def export_gcode(
     into ``out_path``. Refuses unless ``confirm_machine_match`` is True and a
     real slicer has presets for this printer + material; returns
     ``{"ok": False, "error", "code"}`` instead of raising. ``code`` is
-    "unconfirmed" (HTTP 400) or "no_slicer" (HTTP 503)."""
+    "unconfirmed" (HTTP 400) or "no_slicer" (HTTP 503). A CNC or metal process
+    id is refused first, whatever ``confirm_machine_match`` says
+    ("process_gcode_refused")."""
+    from dana.plugins.manufacturing.process_dfm import gcode_refusal
     from dana.plugins.manufacturing.profiles import get_material, get_printer
-    from dana.plugins.manufacturing.slicer_backends import SLICE_TIMEOUT_S, SlicerUnavailable, verified_backend_for
+    from dana.plugins.manufacturing.slicer_backends import (
+        SLICE_TIMEOUT_S,
+        SlicerUnavailable,
+        verified_backend_for,
+    )
 
+    refused = gcode_refusal(printer_profile_id) or gcode_refusal(material_id)
+    if refused is not None:
+        return refused
     if confirm_machine_match is not True:
         return {"ok": False, "code": "unconfirmed", "error": CONFIRM_MESSAGE}
     try:

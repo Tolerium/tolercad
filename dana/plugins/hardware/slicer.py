@@ -113,7 +113,13 @@ def slice_stl_to_gcode(
     allowed_mounts: list[str] | None = None,
 ) -> dict[str, Any]:
     """Slice ``stl_filepath`` with ``printer_profile``. Returns ``{"ok": True,
-    "gcode_path": <absolute path>, ...}`` or ``{"ok": False, "error": ...}``."""
+    "gcode_path": <absolute path>, ...}`` or ``{"ok": False, "error": ...}``.
+    A CNC or metal process name is always refused."""
+    from dana.plugins.manufacturing.process_dfm import gcode_refusal
+
+    refused = gcode_refusal(printer_profile)
+    if refused is not None:
+        return {**refused, "error": f"slice_stl_to_gcode: {refused['error']}"}
     try:
         model = resolve_sandboxed_path(stl_filepath, allowed_mounts)
     except PathEscapeError as exc:

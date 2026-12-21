@@ -45,7 +45,31 @@ The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (explicit; native Li
 
 ## 2. Headless CLI
 
-> **Packaging note:** `pyproject.toml` ships one console entrypoint, `tolercad` (`dana.cli:main`, also `python -m dana`), which currently has only the `doctor` subcommand. Invoke the scripts below directly with `.venv\Scripts\python.exe` (Windows) or `python` (Linux/macOS).
+> **Packaging note:** `pyproject.toml` ships one console entrypoint, `tolercad` (`dana.cli:main`, also `python -m dana`), with the `doctor` and `dfm` subcommands. Invoke the scripts below directly with `.venv\Scripts\python.exe` (Windows) or `python` (Linux/macOS).
+
+### CNC & Metal LPBF DFM Pre-flight (`tolercad dfm`)
+
+```powershell
+tolercad dfm --list-processes                                  # built-in processes and thresholds
+tolercad dfm part.step --process cnc_3axis_aluminum            # 3-axis CNC, 6061-T6, tool axis +Z
+tolercad dfm part.step --process metal_lpbf_316l --json        # metal LPBF, 316L, build direction +Z
+tolercad dfm part.step --process cnc_3axis_aluminum --axis -z --strict --threshold wall_warn_mm=2.0
+```
+
+It runs deterministic checks on the part's real FreeCAD 1.1 B-rep, with 0 LLM calls and no network access.
+- **CNC:** sharp or tight internal corners, small or deep holes, pocket depth against corner radius, thin walls, and a 3-axis access/undercut screen.
+- **Metal LPBF:** sealed powder-trapping voids, down-skin overhangs, thin walls, small channels, and the build envelope (250 x 250 x 300 mm by default).
+
+Each finding reports `method: "exact_brep"` (read from the B-rep: radii, axes, edge angles, shells, planar face gaps) or `method: "sampled_screen"` (rays or normals from sample points: a screen, not a CAM collision or thermal simulation).
+
+Exit codes:
+- `0`: pass, or warn without `--strict`.
+- `1`: fail, warn with `--strict`, or any `--gcode` request.
+- `2`: the part could not be analysed.
+
+The Python API is `dana.plugins.manufacturing.process_dfm.analyze_step(path, process, axis="+z", thresholds=None, strict=False)`. It returns the same JSON report as `--json`, with keys `schema_version`, `process`, `status`, `gcode_allowed: false`, `llm_calls: 0`, `engine`, `part_summary` and `findings[]`. To check a part from a CAD session, export it to STEP first and pass that file.
+
+**G-code export: BLOCKED (STEP + DFM report only).** TolerCAD never generates CNC toolpaths or metal-laser G-code, even with `--i-confirm-machine-match`. Hand the `.STEP` and the DFM report to a machine shop, or load them into certified CAM or build-prep software (Mastercam, Fusion CAM, EOSPRINT, Magics).
 
 ### Print Readiness & Plate Packing (`scripts/print_readiness.py`)
 
@@ -107,7 +131,7 @@ All routes below run headlessly (`DANA_HEADLESS=true`) without invoking any LLM.
 | `GET /api/manufacturing/profiles` | None | `ok`, `printers` (7 bundled), `materials` (5), `layer_heights_mm` (`[0.12, 0.20, 0.28]`), `default_printer_id` (`"prusa_mk4s"`), `default_material_id` (`"pla"`), `custom_profile_errors` | `200` |
 | `POST /api/manufacturing/readiness` | `session_id: str\|null = null`, `filename: str\|null = null`, `printer_id: str = "prusa_mk4s"`, `material_id: str = "pla"`, `layer_height_mm: float = 0.20` (`>0.04, <=0.6`), `estimate_mode: str = "analytical"` (`"analytical"\|"auto"\|"slicer"`), `max_time_min: float\|null = null` (`>0`) | `ok`, `model` (filename), `report` (`status`, `fits_bed`, `print_time_min`, `filament_grams`, `estimate_source`, `supports`, `brim`, `walls`, `warnings`), `recommendations` | `200`, `400` (bad mode/profile/ext), `404` (no session mesh), `422` (validation), `500` |
 | `POST /api/manufacturing/pack-plate` | `session_id: str\|null = null`, `items: [{filename, quantity: 1..100}]\|null = null`, `quantity: int = 1` (`1..100`), `printer_id: str = "prusa_mk4s"`, `material_id: str = "pla"`, `layer_height_mm: float = 0.20`, `part_spacing_mm: float = 6.0` (`0..50`), `max_plate_time_min: float\|null = null` (`>0`) | `ok`, `printer_id`, `material_id`, `layer_height_mm`, `estimate_source`, `plates` (`index`, `placements`, `print_time_min`, `filament_g`, `min_clearance_mm`, `files: {"3mf", "download_url"}`) | `200`, `400`, `404`, `422` (`PackingError` / oversize / over time cap) |
-| `POST /api/manufacturing/export-gcode` | `session_id: str\|null = null`, `filename: str` (required), `printer_id: str` (required), `material_id: str` (required), `layer_height_mm: float` (required), `confirm_machine_match: bool = false` (**must be `true`**) | `ok`, `filename`, `download_url`, `backend_name`, `estimate_source`, `print_time_s`, `filament_g`, `layers`, `machine` (`printer_settings_id`, `gcode_format: "ascii"`, ...), `warnings` | `200`, `400` (`unconfirmed` / `bad_request`), `404` (missing mesh), `502` (`slicer_failed` / `machine_mismatch`, output deleted), `503` (`no_slicer`) |
+| `POST /api/manufacturing/export-gcode` | `session_id: str\|null = null`, `filename: str` (required), `printer_id: str` (required), `material_id: str` (required), `layer_height_mm: float` (required), `confirm_machine_match: bool = false` (**must be `true`**) | `ok`, `filename`, `download_url`, `backend_name`, `estimate_source`, `print_time_s`, `filament_g`, `layers`, `machine` (`printer_settings_id`, `gcode_format: "ascii"`, ...), `warnings` | `200`, `400` (`unconfirmed` / `bad_request`), `404` (missing mesh), `422` (`process_gcode_refused`: CNC / metal id, always), `502` (`slicer_failed` / `machine_mismatch`, output deleted), `503` (`no_slicer`) |
 | `GET /api/cad/artifacts` | Query `session_id: str\|null = null` | `ok`, `artifacts` (`filename`, `format`, `size_bytes`, ...) | `200` |
 | `GET /api/cad/artifacts/{filename}/download` | Path `filename`, Query `session_id` | Binary attachment (`FileResponse`) | `200`, `404` |
 | `GET /api/parametric/{session_id}` | Path `session_id` (active WS session) | `session_id`, `parameters` (`params`, `unsupported`, `reason`), `dfm`, `llm_calls`, `zero_token_rebuilds` | `200`, `404` |
@@ -115,7 +139,7 @@ All routes below run headlessly (`DANA_HEADLESS=true`) without invoking any LLM.
 
 ### G-code Safety Gate
 
-`POST /api/manufacturing/export-gcode` refuses with HTTP `400` unless `confirm_machine_match` is explicitly `true`. It runs only when an installed slicer has presets for the requested printer and material (otherwise HTTP `503`; TolerCAD never fabricates G-code). After slicing, TolerCAD parses the output header and deletes the file (returning HTTP `502`) if the sliced printer preset does not match the requested machine.
+`POST /api/manufacturing/export-gcode` refuses with HTTP `400` unless `confirm_machine_match` is explicitly `true`. It runs only when an installed slicer has presets for the requested printer and material (otherwise HTTP `503`; TolerCAD never fabricates G-code). After slicing, TolerCAD parses the output header and deletes the file (returning HTTP `502`) if the sliced printer preset does not match the requested machine. A CNC or metal process id (`cnc_3axis_aluminum`, `metal_lpbf_316l`, or any `cnc_*` / `metal_*` id) given as `printer_id` or `material_id` is refused first, with HTTP `422` (`process_gcode_refused`), even when `confirm_machine_match` is `true`.
 
 ### Example Calls
 
