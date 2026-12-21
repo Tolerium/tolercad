@@ -26,9 +26,9 @@ tolercad batch --step-dir path/to/step --process cnc_3axis_aluminum --out out/cn
 ## Use it in your repository
 
 1. Put your session and variant table in `cad/` as `cad/plate_session.json` and `cad/variants.csv`. Put any STEP files to check in `cad/step/`.
-2. Copy `cad-ci-workflow.yml` to `.github/workflows/cad-ci.yml`. Set `TOLERCAD_REF` to the TolerCAD release you want to pin.
+2. Copy `cad-ci-workflow.yml` to `.github/workflows/cad-ci.yml`. It pins the published image `ghcr.io/tolerium/tolercad:v1.3.0`. To pin another release, change both `IMAGE` and `TOLERCAD_REF`.
 3. Open a pull request. The job:
-   - builds the TolerCAD image from the official source;
+   - pulls the TolerCAD image;
    - runs both batches;
    - appends each `manifest.md` to the job summary;
    - uploads `out/` (STEP/STL/.3mf, DFM reports and both manifests) as the `tolercad-cad-ci` artifact.
@@ -36,6 +36,16 @@ tolercad batch --step-dir path/to/step --process cnc_3axis_aluminum --out out/cn
    The job fails if either batch exits non-zero.
 
 To post the manifest as a PR comment, uncomment the `gh pr comment` step and grant `pull-requests: write`.
+
+### The image
+
+TolerCAD's own CI publishes `ghcr.io/tolerium/tolercad:<tag>` for every release tag `v*`, and also `latest` for tags that are not prereleases. It publishes only after the image passes `doctor --strict`, the single-part pipeline, the `dfm` checks and a byte-reproducible `batch` run inside Docker.
+
+To build the image yourself from the official source instead of pulling it, use the commented fallback in the workflow: delete the pull step, uncomment the Buildx and build steps, and set `IMAGE: tolercad:ci`. Locally, the equivalent is:
+
+```bash
+docker build -t tolercad:ci https://github.com/Tolerium/tolercad.git#v1.3.0
+```
 
 ## Safety
 

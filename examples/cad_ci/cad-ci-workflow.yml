@@ -1,7 +1,8 @@
 # TolerCAD "CAD CI": copy to .github/workflows/cad-ci.yml in your hardware repo.
 #
-# On every pull request it builds the TolerCAD headless image (FreeCAD 1.1 +
-# PrusaSlicer, from the official TolerCAD source), then:
+# On every pull request it pulls the published TolerCAD headless image
+# (ghcr.io/tolerium/tolercad: FreeCAD 1.1 + PrusaSlicer, built and smoke-tested
+# by TolerCAD's own release CI), then:
 #   1. rebuilds cad/plate_session.json once per row of cad/variants.csv
 #      (STEP + STL + .3mf per variant, FFF print-readiness check), and
 #   2. runs the B-rep CNC DFM check on every STEP file under cad/step/.
@@ -28,9 +29,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Pin TolerCAD to a release tag (or a commit SHA) for reproducible manifests.
+  # Pin TolerCAD to a release tag for reproducible manifests.
   TOLERCAD_REF: v1.3.0
-  IMAGE: tolercad:ci
+  IMAGE: ghcr.io/tolerium/tolercad:v1.3.0
 
 jobs:
   cad-ci:
@@ -41,19 +42,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      - name: Pull the TolerCAD image
+        run: docker pull "$IMAGE"
 
-      - name: Build the TolerCAD image (official source, cached, not pushed)
-        uses: docker/build-push-action@v6
-        with:
-          context: https://github.com/Tolerium/tolercad.git#${{ env.TOLERCAD_REF }}
-          platforms: linux/amd64
-          load: true
-          push: false
-          tags: ${{ env.IMAGE }}
-          cache-from: type=gha,scope=tolercad-${{ env.TOLERCAD_REF }}
-          cache-to: type=gha,scope=tolercad-${{ env.TOLERCAD_REF }},mode=max
+      # Fallback: build the image from the official TolerCAD source instead of
+      # pulling it. Remove the pull step above, uncomment these two steps, and
+      # set IMAGE: tolercad:ci in env.
+      # - name: Set up Docker Buildx
+      #   uses: docker/setup-buildx-action@v3
+      # - name: Build the TolerCAD image (official source, cached, not pushed)
+      #   uses: docker/build-push-action@v6
+      #   with:
+      #     context: https://github.com/Tolerium/tolercad.git#${{ env.TOLERCAD_REF }}
+      #     platforms: linux/amd64
+      #     load: true
+      #     push: false
+      #     tags: ${{ env.IMAGE }}
+      #     cache-from: type=gha,scope=tolercad-${{ env.TOLERCAD_REF }}
+      #     cache-to: type=gha,scope=tolercad-${{ env.TOLERCAD_REF }},mode=max
 
       - name: tolercad doctor --strict
         run: docker run --rm "$IMAGE" doctor --strict

@@ -1,7 +1,12 @@
 # Fresh-checkout proof that the headless Docker image works: build it (with
-# layer caching), gate on `tolercad doctor --strict`, then run the real
-# zero-LLM pipeline (FreeCAD 1.1 B-rep -> STEP -> readiness -> .3MF ->
-# machine-gated G-code) inside the container. Nothing is pushed.
+# layer caching), gate on `tolercad doctor --strict`, then prove every
+# zero-LLM capability inside the container as a non-root --user: the
+# single-part pipeline (FreeCAD 1.1 B-rep -> STEP -> readiness -> .3MF ->
+# machine-gated G-code), `tolercad dfm` (CNC + metal LPBF, G-code refused) and
+# `tolercad batch` (examples/cad_ci, byte-identical manifests across runs).
+#
+# Nothing is pushed, except by the `publish` job, which runs only for a pushed
+# `v*` tag after every smoke check passed, and alone holds `packages: write`.
 
 name: Docker headless CI
 
@@ -10,6 +15,7 @@ on:
     branches: [main]
   push:
     branches: [main, "feat/v1.3*"]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -21,9 +27,9 @@ concurrency:
 
 jobs:
   docker-headless:
-    name: Build image, doctor --strict, headless pipeline
+    name: Build image, doctor --strict, pipeline, dfm, batch
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -69,8 +75,8 @@ jobs:
 
       - name: doctor --strict as a uid with no /etc/passwd entry
         # FreeCAD 1.1 segfaults at startup for an unknown uid unless dana
-        # preloads nss_wrapper; the pipeline step below also runs as the
-        # runner's uid, which the image does not know.
+        # preloads nss_wrapper; the steps below also run as the runner's uid,
+        # which the image does not know.
         run: docker run --rm --user 4242:4242 tolercad:ci doctor --strict
 
       - name: Headless pipeline inside the container (writes to mounted /out)
@@ -98,6 +104,86 @@ jobs:
               print(pattern, [(f.name, f.stat().st_size) for f in files])
           PY
 
+      - name: tolercad dfm (CNC + metal LPBF) on generated STEP parts; G-code refused
+        run: |
+          mkdir -p dfm
+          # Build the STEP fixtures with the image's own FreeCAD 1.1 (script mounted read-only).
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/dfm:/out" -v "$PWD/scripts/ci:/ci:ro" \
+            --entrypoint python tolercad:ci /ci/make_dfm_fixtures.py /out/steps
+          dfm() {  # dfm <label> <part> <process> [extra args...]; records the exit code
+            local label=$1 part=$2 process=$3; shift 3
+            set +e
+            docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/dfm:/out" tolercad:ci \
+              dfm "/out/steps/$part.step" --process "$process" --json "$@" > "dfm/$label.json"
+            echo "$label $?" >> dfm/exit_codes.txt
+            set -e
+          }
+          dfm cnc_pass cnc_clean cnc_3axis_aluminum
+          dfm cnc_fail cnc_unmachinable cnc_3axis_aluminum
+          dfm lpbf_pass lpbf_chamfered metal_lpbf_316l
+          dfm lpbf_fail lpbf_sealed_overhang metal_lpbf_316l
+          dfm cnc_gcode cnc_clean cnc_3axis_aluminum --gcode --i-confirm-machine-match
+          dfm lpbf_gcode lpbf_chamfered metal_lpbf_316l --gcode --i-confirm-machine-match
+          cat dfm/exit_codes.txt
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          codes = dict(line.split() for line in Path("dfm/exit_codes.txt").read_text().splitlines())
+          expected = {"cnc_pass": ("0", "pass"), "cnc_fail": ("1", "fail"), "lpbf_pass": ("0", "pass"),
+                      "lpbf_fail": ("1", "fail"), "cnc_gcode": ("1", "pass"), "lpbf_gcode": ("1", "pass")}
+          for label, (code, status) in expected.items():
+              report = json.loads(Path(f"dfm/{label}.json").read_text(encoding="utf-8"))
+              assert codes[label] == code, (label, codes[label], code)
+              assert report["status"] == status and report["exit_code"] == int(code), (label, report["status"])
+              assert report["llm_calls"] == 0 and report["gcode_allowed"] is False, label
+              assert report["engine"]["version"].startswith("1.1."), report["engine"]
+              assert all(f["method"] in ("exact_brep", "sampled_screen") for f in report["findings"]), label
+              if label.endswith("_gcode"):
+                  request = report["gcode_request"]
+                  assert request["refused"] is True and request["confirm_machine_match"] is True, request
+              print(f"{label}: {report['process']} {report['status']} exit {code} "
+                    f"({report['counts']['pass']} pass, {report['counts']['warn']} warn, {report['counts']['fail']} fail)")
+          assert not list(Path("dfm").rglob("*.gcode")), "no G-code may ever be written for CNC / metal"
+          PY
+
+      - name: tolercad batch (examples/cad_ci) twice; manifests must be byte-identical
+        run: |
+          mkdir -p batch
+          for run in run1 run2; do
+            set +e
+            docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/batch:/out" tolercad:ci \
+              batch --session /opt/tolercad/examples/cad_ci/plate_session.json \
+                    --variants /opt/tolercad/examples/cad_ci/variants.csv \
+                    --pack --out "/out/$run" --json > "batch/$run.json"
+            code=$?
+            set -e
+            test "$code" -eq 0 || { echo "::error::tolercad batch ($run) exited $code"; cat "batch/$run.json"; exit 1; }
+            test -s "batch/$run/manifest.json" && test -s "batch/$run/manifest.md"
+          done
+          sha256sum batch/run1/manifest.json batch/run2/manifest.json batch/run1/manifest.md batch/run2/manifest.md
+          cmp batch/run1/manifest.json batch/run2/manifest.json
+          cmp batch/run1/manifest.md batch/run2/manifest.md
+          cat batch/run1/manifest.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          for run in ("run1", "run2"):
+              out = Path("batch") / run
+              m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+              assert m["tool"] == "tolercad batch" and m["schema_version"] == 1 and m["exit_code"] == 0, m["status"]
+              assert m["llm_calls"] == 0 and m["engine"]["version"].startswith("1.1."), m["engine"]
+              assert m["summary"] == {"total": 3, "passed": 3, "warned": 0, "failed": 0, "errored": 0}, m["summary"]
+              sizes = {tuple(v["size_mm"]) for v in m["variants"]}
+              assert sizes == {(60.0, 40.0, 4.0), (80.0, 50.0, 5.0), (120.0, 70.0, 6.0)}, sizes
+              for v in m["variants"]:
+                  assert {a["kind"] for a in v["artifacts"]} == {"step", "stl", "3mf"}, v["artifacts"]
+                  for a in v["artifacts"]:
+                      data = (out / a["path"]).read_bytes()
+                      assert hashlib.sha256(data).hexdigest() == a["sha256"] and len(data) == a["bytes"], a["path"]
+          print("batch manifests: 3 variants passed twice, every artifact hash matches, manifests byte-identical")
+          PY
+
       - name: Upload outputs
         if: always()
         uses: actions/upload-artifact@v4
@@ -107,4 +193,58 @@ jobs:
             doctor.json
             pipeline.json
             out/
+            dfm/
+            batch/
           if-no-files-found: ignore
+
+  publish:
+    # Only a pushed release tag publishes, and only after every smoke check
+    # above passed. Never on pull requests, branches or manual runs.
+    name: Publish ghcr.io/tolerium/tolercad (v* tags only)
+    needs: docker-headless
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Image tags (latest only for non-prerelease tags)
+        id: tags
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          image=ghcr.io/tolerium/tolercad
+          tags="$image:$tag"
+          case "$tag" in
+            *-*) echo "prerelease tag $tag: not tagging latest" ;;
+            *) tags="$tags,$image:latest" ;;
+          esac
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "publishing: $tags"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push (same cache as the tested image)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/Tolerium/tolercad
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+          cache-from: type=gha,scope=tolercad-headless

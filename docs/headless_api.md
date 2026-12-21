@@ -39,7 +39,11 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
 docker run --rm -v "$PWD/parts:/in:ro" -v "$PWD/out:/out" --entrypoint python tolercad /in/my_script.py
 ```
 
-The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (explicit; native Linux also auto-selects the real engine whenever `freecadcmd` is found, and `DANA_CAD_ENGINE=mock` forces the trimesh mock), and `DANA_WORKSPACE=/workspace`, so runtime folders (`agent_workspace/`, `exports/`, `freecad_output/`) are created in a writable `/workspace` rather than next to the installed package. `/workspace` and `/out` accept any `--user`; a host uid with no `/etc/passwd` entry in the image (which would crash FreeCAD 1.1) is handled with the bundled `libnss-wrapper`. On Windows PowerShell, use `-v "${PWD}/out:/out"` and drop `--user`. CI: `.github/workflows/docker_headless_ci.yml`.
+The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (explicit; native Linux also auto-selects the real engine whenever `freecadcmd` is found, and `DANA_CAD_ENGINE=mock` forces the trimesh mock), and `DANA_WORKSPACE=/workspace`, so runtime folders (`agent_workspace/`, `exports/`, `freecad_output/`) are created in a writable `/workspace` rather than next to the installed package. `/workspace` and `/out` accept any `--user`; a host uid with no `/etc/passwd` entry in the image (which would crash FreeCAD 1.1) is handled with the bundled `libnss-wrapper`. On Windows PowerShell, use `-v "${PWD}/out:/out"` and drop `--user`.
+
+**CI:** `.github/workflows/docker_headless_ci.yml` builds the image on GitHub's Linux runners. As a non-root `--user` it runs `doctor --strict`, the single-part pipeline, `tolercad dfm` (CNC and metal LPBF, with `--gcode` refused) and a `tolercad batch` of `examples/cad_ci` run twice; the two runs' manifests must be byte-identical.
+
+**Published image:** for a pushed `v*` tag only, and only after all of those checks pass, it publishes `ghcr.io/tolerium/tolercad:<tag>`, plus `latest` for tags that are not prereleases. For example: `docker pull ghcr.io/tolerium/tolercad:v1.3.0`.
 
 ---
 
@@ -144,21 +148,25 @@ tolercad batch --step a.step --step b.stp --process cnc_3axis_aluminum --out out
 `bambu_p1s_x1c`, `bambu_a1_mini` and `voron_2_4_300` are sliced by OrcaSlicer (PrusaSlicer serves the Prusa profiles; neither backend ever borrows the other's presets). OrcaSlicer is optional. Without it, these printers get analytical estimates, and G-code export answers `no_slicer` with the reason.
 
 ```powershell
-# Windows: install from https://github.com/OrcaSlicer/OrcaSlicer/releases, then (only if not auto-detected)
+# 1. Install OrcaSlicer from https://github.com/OrcaSlicer/OrcaSlicer/releases and point at its CLI
+#    (only needed if it is not auto-detected):
 $env:DANA_ORCA_PATH = "C:\Program Files\OrcaSlicer\orca-slicer.exe"
-# Release installers (OrcaSlicer 2.5.x) pack the presets into binary <Vendor>.opc caches,
-# so fetch the JSON profiles from the official source at the SAME release tag (Help > About):
+#    Linux:  ./OrcaSlicer_Linux_AppImage_*.AppImage --appimage-extract
+#            export DANA_ORCA_PATH="$PWD/squashfs-root/bin/orca-slicer"
+#    macOS:  export DANA_ORCA_PATH="/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer"
+# 2. OrcaSlicer 2.5+ packs its vendor presets into binary <Vendor>.opc caches. Unless your build
+#    ships the raw JSON profiles, fetch them from the official source at the SAME release tag
+#    as the installed binary (Help > About). This is the same on Windows, Linux and macOS:
 git clone --depth 1 --branch v2.5.4 --filter=blob:none --sparse https://github.com/OrcaSlicer/OrcaSlicer.git orca-src
 git -C orca-src sparse-checkout set resources/profiles
-$env:DANA_ORCA_PROFILES_DIR = "$PWD\orca-src\resources\profiles"
-# Linux: extract the AppImage and point at its binary
-#   ./OrcaSlicer_Linux_AppImage_*.AppImage --appimage-extract
-#   export DANA_ORCA_PATH="$PWD/squashfs-root/bin/orca-slicer"
+$env:DANA_ORCA_PROFILES_DIR = "$PWD\orca-src\resources\profiles"   # export DANA_ORCA_PROFILES_DIR=... on Linux/macOS
 tolercad doctor        # [OK] orcaslicer: presets verified for ... (binary not executed by doctor)
 ```
 
 - **Profiles:** read from the install's `resources/profiles` (next to the exe, in the macOS bundle, in an extracted AppImage, or under `share/OrcaSlicer`). Set `DANA_ORCA_PROFILES_DIR` (or `DANA_ORCA_PROFILE_DIR`) to override.
-  - Release installers ship each vendor only as a packed binary cache (`BBL.opc`, `Voron.opc`, `OrcaFilamentLibrary.opc`, magic `ZCRO`). The format is undocumented and TolerCAD does not decode it. Such an install reports `[WARN] orcaslicer` until `DANA_ORCA_PROFILES_DIR` points at the source JSON tree.
+  - **OrcaSlicer 2.5+ packs vendor presets** into one binary cache per vendor (`BBL.opc`, `Voron.opc`, `OrcaFilamentLibrary.opc`, magic `ZCRO`), built by Orca's `generate_system_cache`. This is not specific to Windows: a 2.5+ build on any platform can ship the packed caches instead of the JSON tree. The format is undocumented, and TolerCAD does not decode it.
+  - **When no raw JSON is bundled**, the standard setup on every platform is `DANA_ORCA_PROFILES_DIR` pointing at `resources/profiles` of the official source at the matching release tag. Until then, `tolercad doctor` reports `[WARN] orcaslicer` and names the cache. TolerCAD detects either layout: a build that does bundle the JSON tree needs no override.
+  - **Where this was observed:** the packed caches were seen on the OrcaSlicer 2.5.4 Windows installer. Linux and macOS 2.5+ builds have not been inspected here.
   - JSON from outside the install is used only when each vendor index's `version` equals the vendor version in the installed cache's header (for example `BBL.json` `02.08.00.16` and `BBL.opc` `2.8.0.16` for OrcaSlicer 2.5.4). A different, missing or unreadable version fails closed and names both versions.
   - Each machine, process and filament preset is located through Orca's vendor index (`BBL.json`, `Voron.json`, `OrcaFilamentLibrary.json`) and flattened through its `inherits` chain.
   - It must be compatible with the machine under Orca's `compatible_printers` rule. A `compatible_printers_condition` TolerCAD cannot evaluate fails closed.
@@ -177,7 +185,11 @@ tolercad doctor        # [OK] orcaslicer: presets verified for ... (binary not e
 - **Verification status:**
   - **Contract tests:** `tests/plugins/manufacturing/test_orca_backend.py` runs the adapter against scripted OrcaSlicer output and fake profile trees. No binary runs.
   - **Live test:** `tests/plugins/manufacturing/test_orca_live_smoke.py` runs the real binary. On Windows it needs `DANA_ORCA_LIVE=1`, and it is skipped when OrcaSlicer is not installed.
-  - **Last live run:** OrcaSlicer 2.5.4 on Windows 11, with the v2.5.4 source profiles, sliced `bambu_p1s_x1c`, `bambu_a1_mini` and `voron_2_4_300` in PLA, and every slice was machine-verified. That run confirmed:
+  - **What is verified, and where:**
+    - **Live binary slicing:** only on Windows, with OrcaSlicer 2.5.4 and the v2.5.4 source profiles, in PLA, on all three profiles (`bambu_p1s_x1c`, `bambu_a1_mini`, `voron_2_4_300`). Every slice was machine-verified.
+    - **Profile validation only (not sliced live):** PETG, ABS, ASA and TPU resolve and pass the compatibility, nozzle and bed checks on all three profiles (`tolercad doctor`).
+    - **Not run live:** OrcaSlicer on Linux or macOS.
+  - **That Windows run confirmed:**
     - the `;` separator in `--load-settings`;
     - the config-block keys above;
     - the Bambu `; total estimated time:` and Voron `; estimated printing time (normal mode)` lines;

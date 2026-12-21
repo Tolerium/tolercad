@@ -5,6 +5,7 @@ packaging bits a non-editable `pip install .[headless]` depends on."""
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import shutil
 import subprocess
@@ -166,7 +167,8 @@ def test_dockerfile_never_copies_the_whole_context() -> None:
     assert copies == ["examples/"], copies
 
 
-@pytest.mark.parametrize("path", [DOCKERFILE, DOCKERIGNORE, WORKFLOW])
+@pytest.mark.parametrize("path", [DOCKERFILE, DOCKERIGNORE, WORKFLOW,
+                                  REPO_ROOT / "examples" / "cad_ci" / "cad-ci-workflow.yml"])
 def test_no_hardcoded_secrets(path: Path) -> None:
     text = _text(path)
     for pattern in _SECRET_PATTERNS:
@@ -188,7 +190,12 @@ def test_workflow_triggers_and_permissions() -> None:
     assert wf["permissions"] == {"contents": "read"}
     assert wf["on"]["pull_request"]["branches"] == ["main"]
     assert set(wf["on"]["push"]["branches"]) == {"main", "feat/v1.3*"}
+    assert wf["on"]["push"]["tags"] == ["v*"]
     assert "workflow_dispatch" in wf["on"]
+    # only the publish job may write packages; the smoke job inherits contents: read
+    assert "permissions" not in wf["jobs"]["docker-headless"]
+    assert wf["jobs"]["publish"]["permissions"] == {"contents": "read", "packages": "write"}
+    assert set(wf["jobs"]) == {"docker-headless", "publish"}
 
 
 def test_workflow_builds_locally_and_gates_on_doctor_and_pipeline() -> None:
@@ -203,3 +210,95 @@ def test_workflow_builds_locally_and_gates_on_doctor_and_pipeline() -> None:
     assert "headless_python_pipeline.py" in scripts and "-v \"$PWD/out:/out\"" in scripts
     for pattern in ('"*.step"', '"*.3mf"', '"*.gcode"', 'summary["llm_calls"] == 0'):
         assert pattern in scripts, pattern
+    assert "docker run --rm --user 4242:4242 tolercad:ci doctor --strict" in scripts
+
+
+def _step(name_prefix: str) -> dict:
+    steps = _workflow()["jobs"]["docker-headless"]["steps"]
+    return next(s for s in steps if str(s.get("name", "")).startswith(name_prefix))
+
+
+def test_workflow_smoke_tests_dfm_for_both_processes_as_non_root() -> None:
+    run = _step("tolercad dfm")["run"]
+    assert '--user "$(id -u):$(id -g)"' in run and "/ci/make_dfm_fixtures.py" in run
+    assert '-v "$PWD/scripts/ci:/ci:ro"' in run  # scripts/ is not in the build context; mounted read-only
+    for call in ("dfm cnc_pass cnc_clean cnc_3axis_aluminum", "dfm cnc_fail cnc_unmachinable cnc_3axis_aluminum",
+                 "dfm lpbf_pass lpbf_chamfered metal_lpbf_316l", "dfm lpbf_fail lpbf_sealed_overhang metal_lpbf_316l",
+                 "dfm cnc_gcode cnc_clean cnc_3axis_aluminum --gcode --i-confirm-machine-match",
+                 "dfm lpbf_gcode lpbf_chamfered metal_lpbf_316l --gcode --i-confirm-machine-match"):
+        assert call in run, call
+    assert '"cnc_gcode": ("1", "pass")' in run and '"lpbf_gcode": ("1", "pass")' in run
+    assert 'request["refused"] is True' in run and 'rglob("*.gcode")' in run
+    script = REPO_ROOT / "scripts" / "ci" / "make_dfm_fixtures.py"
+    names = re.findall(r'save\(.*"(\w+)"\)', _text(script))
+    assert names == ["cnc_clean", "cnc_unmachinable", "lpbf_sealed_overhang", "lpbf_chamfered"]
+
+
+def test_workflow_smoke_tests_batch_twice_for_byte_identical_manifests() -> None:
+    run = _step("tolercad batch")["run"]
+    assert '--user "$(id -u):$(id -g)"' in run and '-v "$PWD/batch:/out"' in run
+    assert "/opt/tolercad/examples/cad_ci/plate_session.json" in run
+    assert "/opt/tolercad/examples/cad_ci/variants.csv" in run and "--pack" in run
+    assert "for run in run1 run2" in run and 'test "$code" -eq 0' in run
+    assert 'test -s "batch/$run/manifest.json" && test -s "batch/$run/manifest.md"' in run
+    assert "cmp batch/run1/manifest.json batch/run2/manifest.json" in run
+    assert "hashlib.sha256(data).hexdigest() == a[\"sha256\"]" in run
+    upload = _step("Upload outputs")
+    assert upload["if"] == "always()" and "dfm/" in upload["with"]["path"] and "batch/" in upload["with"]["path"]
+
+
+def test_publish_job_runs_only_for_v_tags_after_the_smoke_job() -> None:
+    publish = _workflow()["jobs"]["publish"]
+    assert publish["needs"] == "docker-headless"
+    assert publish["if"] == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+    steps = publish["steps"]
+    login = next(s for s in steps if str(s.get("uses", "")).startswith("docker/login-action@"))
+    assert login["with"] == {"registry": "ghcr.io", "username": "${{ github.actor }}",
+                             "password": "${{ github.token }}"}
+    build = next(s for s in steps if str(s.get("uses", "")).startswith("docker/build-push-action@"))
+    assert build["with"]["push"] is True and build["with"]["tags"] == "${{ steps.tags.outputs.tags }}"
+    assert "org.opencontainers.image.source=https://github.com/Tolerium/tolercad" in build["with"]["labels"]
+    tags = next(s for s in steps if s.get("id") == "tags")["run"]
+    assert "image=ghcr.io/tolerium/tolercad" in tags and 'tag="${GITHUB_REF#refs/tags/}"' in tags
+    assert '*-*) echo "prerelease tag' in tags and 'tags="$tags,$image:latest"' in tags
+    # the smoke job itself never pushes
+    smoke_build = next(s for s in _workflow()["jobs"]["docker-headless"]["steps"]
+                       if str(s.get("uses", "")).startswith("docker/build-push-action@"))
+    assert smoke_build["with"]["push"] is False
+
+
+def _working_bash() -> str | None:
+    """A bash that runs (Git Bash next to git.exe on Windows first: the
+    system32 bash.exe is only the WSL launcher)."""
+    candidates = []
+    git = shutil.which("git")
+    if git:
+        root = Path(git).resolve().parent.parent
+        candidates += [root / "bin" / "bash.exe", root / "usr" / "bin" / "bash.exe"]
+    if shutil.which("bash"):
+        candidates.append(Path(str(shutil.which("bash"))))
+    for candidate in candidates:
+        try:
+            ok = subprocess.run([str(candidate), "-c", "echo ok"], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if ok.returncode == 0 and ok.stdout.strip() == "ok":
+            return str(candidate)
+    return None
+
+
+@pytest.mark.parametrize(("tag", "expected"), [
+    ("v1.3.0", ["ghcr.io/tolerium/tolercad:v1.3.0", "ghcr.io/tolerium/tolercad:latest"]),
+    ("v1.3.0-rc1", ["ghcr.io/tolerium/tolercad:v1.3.0-rc1"]),
+])
+def test_publish_tag_script_latest_only_for_releases(tmp_path: Path, tag: str, expected: list[str]) -> None:
+    bash = _working_bash()
+    if bash is None:
+        pytest.skip("needs a POSIX bash")
+    script = next(s for s in _workflow()["jobs"]["publish"]["steps"] if s.get("id") == "tags")["run"]
+    out = tmp_path / "github_output"
+    env = {"PATH": os.environ.get("PATH", ""), "GITHUB_REF": f"refs/tags/{tag}",
+           "GITHUB_OUTPUT": str(out).replace("\\", "/")}
+    subprocess.run([bash, "-c", script], env=env, check=True, capture_output=True, text=True)
+    line = out.read_text(encoding="utf-8").strip()
+    assert line == "tags=" + ",".join(expected)
