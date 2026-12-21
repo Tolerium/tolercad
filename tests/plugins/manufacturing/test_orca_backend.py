@@ -38,8 +38,10 @@ def _write(root: Path, vendor: str, kind: str, sub: str, data: dict[str, Any]) -
     return {"name": data["name"], "sub_path": f"{kind}/{sub}"}
 
 
-def orca_tree(profiles: Path, *, p1s_nozzle: str = "0.4", voron_area: str = "300") -> Path:
-    """``profiles`` laid out like OrcaSlicer's resources/profiles."""
+def orca_tree(profiles: Path, *, p1s_nozzle: str = "0.4", voron_area: str = "300",
+              versions: dict[str, str] | None = None) -> Path:
+    """``profiles`` laid out like OrcaSlicer's resources/profiles (the source
+    tree; ``versions`` sets each vendor index's ``version``)."""
     index: dict[str, dict[str, list[dict[str, str]]]] = {
         v: {"machine_list": [], "process_list": [], "filament_list": []}
         for v in ("BBL", "Voron", "OrcaFilamentLibrary")}
@@ -83,8 +85,36 @@ def orca_tree(profiles: Path, *, p1s_nozzle: str = "0.4", voron_area: str = "300
         add("OrcaFilamentLibrary", "filament", f"Generic {kind} @System.json",
             {"name": f"Generic {kind} @System", "inherits": "fdm_filament_common", "filament_type": [kind]})
     for vendor, data in index.items():
-        (profiles / f"{vendor}.json").write_text(json.dumps({"name": vendor, **data}), encoding="utf-8")
+        version = {"version": versions[vendor]} if versions and vendor in versions else {}
+        (profiles / f"{vendor}.json").write_text(json.dumps({"name": vendor, **version, **data}), encoding="utf-8")
     return profiles
+
+
+# the vendor versions OrcaSlicer 2.5.4 ships (JSON index spelling / .opc header spelling)
+V254 = {"BBL": "02.08.00.16", "Voron": "02.04.00.03", "OrcaFilamentLibrary": "02.04.00.32"}
+OPC254 = {"BBL": "2.8.0.16", "Voron": "2.4.0.3", "OrcaFilamentLibrary": "2.4.0.32"}
+
+
+def opc_bytes(vendor: str, version: str) -> bytes:
+    """A packed cache header as OrcaSlicer 2.5.4 writes it, then filler."""
+    import struct
+
+    v, ver = vendor.encode(), version.encode()
+    return (b"ZCRO" + struct.pack("<I", 2) + bytes(16) + struct.pack("<Q", len(v)) + v
+            + struct.pack("<Q", len(ver)) + ver + b"\x01\x00" * 64)
+
+
+def release_install(tmp_path: Path, packs: dict[str, bytes] | None = None) -> Path:
+    """A release-installer layout: resources/profiles holds only <Vendor>.opc
+    caches (plus non-preset files), no vendor JSON tree."""
+    exe = tmp_path / "Release" / "orca-slicer.exe"
+    profiles = exe.parent / "resources" / "profiles"
+    (profiles / "BBL" / "filament").mkdir(parents=True)
+    (profiles / "BBL" / "cli_config.json").write_text("{}", encoding="utf-8")
+    exe.write_bytes(b"")
+    for vendor, data in (packs or {v: opc_bytes(v, ver) for v, ver in OPC254.items()}).items():
+        (profiles / f"{vendor}.opc").write_bytes(data)
+    return exe
 
 
 def orca_install(tmp_path: Path, **kw: Any) -> Path:
@@ -146,6 +176,10 @@ class FakeOrca:
 def _clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in (S.ORCA_PATH_ENV, S.ORCA_PROFILES_ENV, S.ORCA_PROFILES_ENV_ALIAS, "DANA_SLICER_PATH"):
         monkeypatch.delenv(name, raising=False)
+    # a real OrcaSlicer in the standard install folders must not leak in: Orca is absent unless a test adds it
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "no-program-files"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "no-localappdata"))
+    monkeypatch.setattr(S, "_ORCA_NAMES", ())
     monkeypatch.setenv(P.PROFILE_DIR_ENV, str(tmp_path / "printer_profiles"))
     monkeypatch.setattr(S, "find_prusaslicer", lambda: None)  # PrusaSlicer absent unless a test adds it
 
@@ -482,6 +516,90 @@ def test_no_slicer_message_says_why(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert result["code"] == "no_slicer" and "orcaslicer: OrcaSlicer not found (set DANA_ORCA_PATH" in result["error"]
 
 
+# --- release installs: packed .opc caches + the source-tree JSON --------------------------------
+
+
+def test_opc_header_reads_vendor_and_version_and_nothing_else(tmp_path: Path) -> None:
+    good = tmp_path / "BBL.opc"
+    good.write_bytes(opc_bytes("BBL", "2.8.0.16"))
+    assert S.opc_header(good) == ("BBL", "2.8.0.16")
+    bad = {"magic": b"PK\x03\x04" + opc_bytes("BBL", "2.8.0.16")[4:], "truncated": opc_bytes("BBL", "2.8.0.16")[:0x22],
+           "empty_vendor": opc_bytes("", "2.8.0.16"), "binary_vendor": opc_bytes("B\x00L", "2.8.0.16"),
+           "huge_length": opc_bytes("BBL", "2.8.0.16")[:0x18] + (10**9).to_bytes(8, "little") + b"BBL"}
+    for name, data in bad.items():
+        path = tmp_path / f"{name}.opc"
+        path.write_bytes(data)
+        assert S.opc_header(path) is None, name
+    assert S.opc_header(tmp_path / "missing.opc") is None
+    assert S._version_key("02.08.00.16") == S._version_key("2.8.0.16") == (2, 8, 0, 16)
+    assert S._version_key("2.8.0.16-beta") is None
+
+
+def test_release_install_with_only_packed_caches_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    exe = release_install(tmp_path)
+    monkeypatch.setenv(S.ORCA_PATH_ENV, str(exe))
+    fake = FakeOrca()
+    monkeypatch.setattr(S.subprocess, "run", fake)
+    reason = S.OrcaSlicerBackend().why_unavailable(printer("bambu_p1s_x1c"), material("pla"))
+    assert reason and "packed binary cache" in reason and "BBL.opc" in reason and "2.8.0.16" in reason
+    assert S.ORCA_PROFILES_ENV in reason
+    voron = S.OrcaSlicerBackend().why_unavailable(printer("voron_2_4_300"), material("pla"))
+    assert voron and "Voron.opc" in voron
+    result = _export(tmp_path, slicer_backend="orcaslicer")
+    assert result["code"] == "no_slicer" and "packed binary cache" in result["error"] and fake.commands == []
+
+
+def test_source_profiles_of_the_installed_release_are_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    exe = release_install(tmp_path)
+    source = orca_tree(tmp_path / "orca-src" / "resources" / "profiles", versions=V254)
+    monkeypatch.setenv(S.ORCA_PATH_ENV, str(exe))
+    monkeypatch.setenv(S.ORCA_PROFILES_ENV, str(source))
+    for pid in ("bambu_p1s_x1c", "bambu_a1_mini", "voron_2_4_300"):
+        assert S.OrcaSlicerBackend().why_unavailable(printer(pid), material("pla")) is None, pid
+    monkeypatch.setattr(S.subprocess, "run", FakeOrca())
+    result = _export(tmp_path, slicer_backend="orcaslicer")
+    assert result["ok"] and result["estimate_source"] == "slicer_verified"
+    assert result["machine"]["slicer_presets"]["profiles_root"] == str(source)
+
+
+def test_source_profiles_from_another_release_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    exe = release_install(tmp_path)
+    source = orca_tree(tmp_path / "orca-src" / "resources" / "profiles", versions={**V254, "BBL": "02.08.00.15"})
+    monkeypatch.setenv(S.ORCA_PATH_ENV, str(exe))
+    monkeypatch.setenv(S.ORCA_PROFILES_ENV, str(source))
+    fake = FakeOrca()
+    monkeypatch.setattr(S.subprocess, "run", fake)
+    reason = S.OrcaSlicerBackend().why_unavailable(printer("bambu_a1_mini"), material("pla"))
+    assert reason and "02.08.00.15" in reason and "2.8.0.16" in reason and "BBL.opc" in reason
+    assert S.OrcaSlicerBackend().why_unavailable(printer("voron_2_4_300"), material("pla")) is None  # Voron matches
+    assert _export(tmp_path, slicer_backend="orcaslicer")["code"] == "no_slicer" and fake.commands == []
+
+
+@pytest.mark.parametrize("problem", ["no_version", "library_mismatch", "unreadable_cache"])
+def test_unverifiable_source_profiles_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str) -> None:
+    versions = dict(V254)
+    packs = {v: opc_bytes(v, ver) for v, ver in OPC254.items()}
+    if problem == "no_version":
+        del versions["Voron"]
+    elif problem == "library_mismatch":
+        versions["OrcaFilamentLibrary"] = "02.04.00.31"
+    else:
+        packs["Voron"] = b"ZCRO" + b"\xff" * 40
+    exe = release_install(tmp_path, packs)
+    monkeypatch.setenv(S.ORCA_PATH_ENV, str(exe))
+    monkeypatch.setenv(S.ORCA_PROFILES_ENV, str(orca_tree(tmp_path / "src", versions=versions)))
+    reason = S.OrcaSlicerBackend().why_unavailable(printer("voron_2_4_300"), material("pla"))
+    expected = {"no_version": "version unknown", "library_mismatch": "OrcaFilamentLibrary profiles",
+                "unreadable_cache": "cannot read the Voron profile version"}[problem]
+    assert reason and expected in reason
+
+
+def test_a_json_install_needs_no_version_check(exe: Path) -> None:
+    # Linux AppImage / source builds ship the JSON tree itself: it is the installed release
+    assert S.orca_installed_root(str(exe)) == S.orca_profiles_root(str(exe))
+    assert S.OrcaSlicerBackend().why_unavailable(printer("bambu_p1s_x1c"), material("pla")) is None
+
+
 # --- doctor -------------------------------------------------------------------------------------
 
 
@@ -503,3 +621,21 @@ def test_doctor_reports_missing_orca_presets(exe: Path) -> None:
     S._orca_vendor_index.cache_clear()
     check = doctor.check_orcaslicer()
     assert check.status == doctor.WARN and "voron_2_4_300+pla" in check.detail and check.remediation
+    assert check.detail.count(f"machine profile '{VORON}' not found") == 1  # one cause, listed once
+
+
+def test_doctor_names_the_packed_caches_and_how_to_get_the_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def _no_run(*_a, **_k):
+        raise AssertionError("doctor executed OrcaSlicer")
+
+    monkeypatch.setattr(subprocess, "run", _no_run)
+    monkeypatch.setenv(S.ORCA_PATH_ENV, str(release_install(tmp_path)))
+    check = doctor.check_orcaslicer()
+    assert check.status == doctor.WARN and "cannot be used as installed" in check.detail
+    assert check.detail.count("packed binary cache") == 2  # BBL and Voron, each once
+    assert "bambu_a1_mini+tpu" in check.detail and "voron_2_4_300+abs" in check.detail
+    steps = "\n".join(check.remediation)
+    assert "https://github.com/OrcaSlicer/OrcaSlicer.git" in steps and "sparse-checkout set resources/profiles" in steps
+    assert "DANA_ORCA_PROFILES_DIR" in steps
+    monkeypatch.setenv(S.ORCA_PROFILES_ENV, str(orca_tree(tmp_path / "src", versions=V254)))
+    assert doctor.check_orcaslicer().status == doctor.OK

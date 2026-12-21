@@ -149,11 +149,13 @@ def _orca_preset_report(exe: str) -> dict[str, Any]:
     from dana.plugins.manufacturing.slicer_backends import (
         SlicerUnavailable,
         orca_hints,
+        orca_installed_root,
         orca_profiles_root,
         resolve_orca_presets,
     )
 
     root = orca_profiles_root(exe)
+    installed = orca_installed_root(exe)
     report: dict[str, Any] = {"root": str(root) if root else None, "checked": [], "missing": []}
     if root is None:
         return report
@@ -167,7 +169,7 @@ def _orca_preset_report(exe: str) -> dict[str, Any]:
             if material_id not in materials:
                 continue
             try:
-                resolve_orca_presets(root, printer, materials[material_id])
+                resolve_orca_presets(root, printer, materials[material_id], installed=installed)
                 ok.append(material_id)
             except SlicerUnavailable as exc:
                 report["missing"].append(f"{printer.id}+{material_id}: {exc}")
@@ -287,6 +289,20 @@ def _orcaslicer_install_steps() -> list[str]:
             'export DANA_ORCA_PATH="$PWD/squashfs-root/bin/orca-slicer"',
         ],
     }[_os_key()]
+
+
+def _orca_source_profile_steps() -> list[str]:
+    """Fetch the JSON profiles from the official OrcaSlicer source at the
+    installed release (vX.Y.Z = Help > About); TolerCAD then refuses them
+    unless their vendor versions equal the installed release's."""
+    folder = "$PWD\\orca-src\\resources\\profiles" if _os_key() == "windows" else "$PWD/orca-src/resources/profiles"
+    return [
+        "# release installers pack the presets into binary .opc caches; use the JSON tree of the same release tag",
+        "git clone --depth 1 --branch v<x.y.z> --filter=blob:none --sparse "
+        "https://github.com/OrcaSlicer/OrcaSlicer.git orca-src",
+        "git -C orca-src sparse-checkout set resources/profiles",
+        _env_assignment("DANA_ORCA_PROFILES_DIR", folder),
+    ]
 
 
 # --- checks -------------------------------------------------------------------
@@ -424,8 +440,19 @@ def check_orcaslicer() -> CheckResult:
                            ["# point TolerCAD at the profiles shipped with your OrcaSlicer install:",
                             _env_assignment("DANA_ORCA_PROFILES_DIR", "<orcaslicer>/resources/profiles")])
     if presets["missing"]:
+        # the same cause usually hits every printer + material: list each once, with who it hits
+        causes: dict[str, list[str]] = {}
+        for item in presets["missing"]:
+            combo, _, reason = item.partition(": ")
+            causes.setdefault(reason or combo, []).append(combo if reason else "?")
+        detail = "; ".join(f"{reason} [{', '.join(combos)}]" for reason, combos in causes.items())
+        source_markers = ("packed binary cache", "installed OrcaSlicer ships", "profile version shipped with")
+        if any(marker in reason for reason in causes for marker in source_markers):
+            return CheckResult("orcaslicer", WARN, False, None, path,
+                               f"OrcaSlicer found, but its presets cannot be used as installed: {detail}",
+                               _orca_source_profile_steps())
         return CheckResult("orcaslicer", WARN, False, None, path,
-                           f"profiles {presets['root']} lack presets TolerCAD needs: {'; '.join(presets['missing'])}",
+                           f"profiles {presets['root']} lack presets TolerCAD needs: {detail}",
                            ["# install the latest OrcaSlicer, whose bundled profiles have these presets",
                             *_orcaslicer_install_steps()])
     return CheckResult("orcaslicer", OK, False, None, path,
