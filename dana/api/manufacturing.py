@@ -68,6 +68,7 @@ class GcodeRequest(BaseModel):
     material_id: str
     layer_height_mm: float
     confirm_machine_match: bool = False
+    slicer_backend: str | None = None  # "prusaslicer" / "orcaslicer"; None = whichever serves the printer
 
 
 def _printer_material(printer_id: str, material_id: str) -> tuple[profiles.PrinterProfile, profiles.MaterialProfile]:
@@ -178,7 +179,8 @@ def export_gcode(req: GcodeRequest) -> dict[str, Any]:
     source = _session_mesh(req.session_id, req.filename)
     out = cad._artifact_dirs(req.session_id)[1] / f"{Path(source.name).stem}_{req.printer_id}.gcode"
     result = packer.export_gcode(source, out, printer_profile_id=req.printer_id, material_id=req.material_id,
-                                 layer_height_mm=req.layer_height_mm, confirm_machine_match=True)
+                                 layer_height_mm=req.layer_height_mm, confirm_machine_match=True,
+                                 slicer_backend=req.slicer_backend)
     if not result["ok"]:
         raise HTTPException(status_code=_GCODE_STATUS.get(result["code"], 500), detail=result["error"])
     result["filename"] = out.name

@@ -9,9 +9,13 @@ Three backends:
   ``--printer-profile`` falls back to "- default FFF -" (a 200 mm bed) without
   saying so. A slice only counts as verified when the G-code header names the
   expected printer.
-* ``OrcaSlicerBackend`` - the OrcaSlicer CLI (Bambu, Voron, Creality, Prusa
-  system profiles) with ``slicer_hints["orcaslicer"]``; JSON profiles are
-  flattened the same way. Only tested against a scripted subprocess here.
+* ``OrcaSlicerBackend`` - the OrcaSlicer CLI for printers whose
+  ``slicer_hints["orcaslicer"]`` name system presets (Bambu P1S, A1 mini,
+  Voron 2.4). The vendor index JSON locates each preset, its ``inherits``
+  chain is flattened, compatibility and the nozzle/bed are checked before the
+  run, and the G-code config block must name the same machine, presets,
+  nozzle and layer height afterwards. Contract-tested against scripted
+  OrcaSlicer output; not yet run against a live OrcaSlicer binary.
 * ``AnalyticalBackend`` - no binary at all. Extruded volume = shell
   (surface area x wall thickness) + infill share of the interior; time =
   volume / effective flow + layers x per-layer overhead. The effective flow is
@@ -379,9 +383,18 @@ class PrusaSlicerBackend:
             return None
         return hints, filament
 
-    def available_for(self, printer: PrinterProfile, material: MaterialProfile) -> bool:
+    def why_unavailable(self, printer: PrinterProfile, material: MaterialProfile) -> str | None:
         presets = self._presets(printer, material)
-        return bool(presets and self.executable and self.vendor_ini(presets[0]))
+        if presets is None:
+            return f"no PrusaSlicer presets for {printer.id} + {material.id}"
+        if not self.executable:
+            return "PrusaSlicer not found (set DANA_SLICER_PATH)"
+        if not self.vendor_ini(presets[0]):
+            return f"PrusaSlicer's {presets[0].get('vendor', 'PrusaResearch')}.ini vendor bundle not found"
+        return None
+
+    def available_for(self, printer: PrinterProfile, material: MaterialProfile) -> bool:
+        return self.why_unavailable(printer, material) is None
 
     def config_text(self, printer: PrinterProfile, material: MaterialProfile,
                     quality: PrintQualityPreset, *, supports: bool | None = None) -> tuple[str, list[str], str]:
@@ -447,7 +460,10 @@ class PrusaSlicerBackend:
         return {"estimates": estimates, "notes": notes, "expected_printer": expected, "header_printer": found,
                 "verified": found == expected and not check["problems"], "problems": check["problems"],
                 "facts": check["facts"], "supports_enabled": bool(supports),
-                "stability_issues": parse_stability_issues((proc.stdout or "") + (proc.stderr or ""))}
+                "stability_issues": parse_stability_issues((proc.stdout or "") + (proc.stderr or "")),
+                "presets": {"backend": self.name, "printer": header["printer_settings_id"],
+                            "print": header["print_settings_id"], "filament": header["filament_settings_id"]},
+                "output_format": "gcode"}
 
     def estimate(self, model_path: Path, printer: PrinterProfile, material: MaterialProfile,
                  quality: PrintQualityPreset, *, supports: bool = False, timeout: float = SLICE_TIMEOUT_S) -> SliceEstimate:
@@ -472,13 +488,36 @@ class PrusaSlicerBackend:
 
 
 # --- OrcaSlicer ------------------------------------------------------------------------------
+#
+# Layout facts (checked against github.com/OrcaSlicer/OrcaSlicer, main branch):
+# * resources/profiles/<Vendor>.json is the vendor index: machine_list,
+#   process_list and filament_list entries carry "name" and "sub_path"
+#   (filaments may sit in sub-folders such as BBL/filament/P1P/).
+# * Generic filaments for non-BBL vendors live in OrcaFilamentLibrary
+#   ("Generic PLA @System", ...); Voron.json's own filament_list is empty.
+# * A preset is compatible with a machine when its "compatible_printers"
+#   lists the machine, or when it has neither that list nor a
+#   "compatible_printers_condition" (TolerCAD cannot evaluate Orca's
+#   condition language, so a condition alone fails closed).
+# * "--slice 0" slices every plate; the outputs are plate_<n>.gcode.
+# The G-code config-block keys checked below are the ones Orca and Bambu
+# Studio write; with no live OrcaSlicer on the development machine they are
+# contract-tested, not binary-verified.
+
+ORCA_PROFILES_ENV_ALIAS = "DANA_ORCA_PROFILE_DIR"
+ORCA_FILAMENT_LIBRARY = "OrcaFilamentLibrary"
+_ORCA_KINDS = {"machine_list": "machine", "process_list": "process", "filament_list": "filament"}
+_ORCA_NAMES = ("orca-slicer", "OrcaSlicer", "orcaslicer")
 
 
 def find_orcaslicer() -> str | None:
+    """``DANA_ORCA_PATH`` (only if it exists), PATH, then the standard
+    Windows / macOS install locations. A Linux AppImage or Flatpak is used
+    through ``DANA_ORCA_PATH`` (an extracted AppImage's ``bin/orca-slicer``)."""
     override = (os.environ.get(ORCA_PATH_ENV) or "").strip()
     if override:
-        return override if Path(override).exists() else None
-    for name in ("orca-slicer", "OrcaSlicer", "orcaslicer"):
+        return override if Path(override).is_file() else None
+    for name in _ORCA_NAMES:
         found = shutil.which(name)
         if found:
             return found
@@ -493,30 +532,120 @@ def find_orcaslicer() -> str | None:
     return None
 
 
-def _orca_profiles_root(exe: str) -> Path | None:
-    override = (os.environ.get(ORCA_PROFILES_ENV) or "").strip()
+def orca_profile_roots(exe: str) -> list[Path]:
+    """Where OrcaSlicer's bundled ``profiles`` folder can sit for ``exe``:
+    next to it (Windows installer / portable zip), in the macOS bundle, one
+    level up (extracted AppImage ``squashfs-root/bin`` -> ``resources``), or
+    under ``share/OrcaSlicer`` (FHS installs, Flatpak ``/app``)."""
+    base = Path(exe).resolve().parent
+    return [
+        base / "resources" / "profiles",
+        base.parent / "Resources" / "profiles",
+        base.parent / "resources" / "profiles",
+        base.parent / "share" / "OrcaSlicer" / "resources" / "profiles",
+        base.parent / "share" / "OrcaSlicer" / "profiles",
+    ]
+
+
+def orca_profiles_root(exe: str | None) -> Path | None:
+    """``DANA_ORCA_PROFILES_DIR`` (or ``DANA_ORCA_PROFILE_DIR``), else the first
+    of ``orca_profile_roots(exe)`` that exists."""
+    override = (os.environ.get(ORCA_PROFILES_ENV) or os.environ.get(ORCA_PROFILES_ENV_ALIAS) or "").strip()
     if override:
         return Path(override) if Path(override).is_dir() else None
-    base = Path(exe).resolve().parent
-    for candidate in (base / "resources" / "profiles", base.parent / "Resources" / "profiles"):
-        if candidate.is_dir():
-            return candidate
+    if not exe:
+        return None
+    return next((root for root in orca_profile_roots(exe) if root.is_dir()), None)
+
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} is not a JSON object")
+    return data
+
+
+@lru_cache(maxsize=32)
+def _orca_vendor_index(root: str, vendor: str, stamp: float) -> dict[str, dict[str, str]]:  # noqa: ARG001
+    """``{kind: {name: path}}`` for one vendor: the vendor index's entries,
+    then any profile JSON on disk the index does not list (base profiles)."""
+    base = Path(root)
+    index: dict[str, dict[str, str]] = {kind: {} for kind in _ORCA_KINDS.values()}
+    manifest = base / f"{vendor}.json"
+    if manifest.is_file():
+        try:
+            data = _read_json(manifest)
+        except (OSError, ValueError):
+            data = {}
+        for key, kind in _ORCA_KINDS.items():
+            for entry in data.get(key) or []:
+                if isinstance(entry, dict) and entry.get("name") and entry.get("sub_path"):
+                    path = base / vendor / str(entry["sub_path"])
+                    if path.is_file():
+                        index[kind].setdefault(str(entry["name"]), str(path))
+    for kind in index:
+        folder = base / vendor / kind
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.rglob("*.json")):
+            try:
+                name = str(_read_json(path).get("name") or path.stem)
+            except (OSError, ValueError):
+                continue
+            index[kind].setdefault(name, str(path))
+    return index
+
+
+def _vendor_index(root: Path, vendor: str) -> dict[str, dict[str, str]]:
+    manifest = root / f"{vendor}.json"
+    folder = root / vendor
+    stamp = max((p.stat().st_mtime for p in (manifest, folder) if p.exists()), default=0.0)
+    return _orca_vendor_index(str(root), vendor, stamp)
+
+
+def _orca_lookup(root: Path, vendor: str, kind: str, name: str) -> Path | None:
+    for source in (vendor, ORCA_FILAMENT_LIBRARY) if vendor != ORCA_FILAMENT_LIBRARY else (vendor,):
+        found = _vendor_index(root, source).get(kind, {}).get(name)
+        if found:
+            return Path(found)
     return None
 
 
+def _flatten_orca(root: Path, vendor: str, kind: str, name: str, seen: tuple[str, ...] = ()) -> dict[str, Any]:
+    path = _orca_lookup(root, vendor, kind, name)
+    if path is None:
+        raise SlicerUnavailable(f"OrcaSlicer {kind} profile {name!r} not found under {root} "
+                                f"({vendor}{' or ' + ORCA_FILAMENT_LIBRARY if vendor != ORCA_FILAMENT_LIBRARY else ''})")
+    if name in seen:
+        raise SlicerUnavailable(f"inherits cycle at {name!r}")
+    try:
+        own = _read_json(path)
+    except (OSError, ValueError) as exc:
+        raise SlicerUnavailable(f"OrcaSlicer profile {path} is unreadable: {exc}") from exc
+    out: dict[str, Any] = {}
+    if own.get("inherits"):
+        out.update(_flatten_orca(root, vendor, kind, str(own["inherits"]), (*seen, name)))
+    out.update(own)
+    out.pop("inherits", None)
+    out["name"] = name
+    return out
+
+
 def flatten_orca_profile(kind_dir: Path, name: str, seen: tuple[str, ...] = ()) -> dict[str, Any]:
-    """Merge an Orca system profile with its ``inherits`` chain (by ``name``)."""
+    """Merge an Orca profile in ``kind_dir`` (searched recursively, matched by
+    its ``name``) with its ``inherits`` chain from the same folder."""
     index: dict[str, Path] = {}
-    for path in sorted(kind_dir.glob("*.json")):
+    for path in sorted(kind_dir.rglob("*.json")):
         try:
-            index[json.loads(path.read_text(encoding="utf-8")).get("name", path.stem)] = path
+            index.setdefault(str(_read_json(path).get("name", path.stem)), path)
         except (OSError, ValueError):
             continue
     if name not in index:
         raise SlicerUnavailable(f"Orca profile {name!r} not in {kind_dir}")
     if name in seen:
         raise SlicerUnavailable(f"inherits cycle at {name!r}")
-    own = json.loads(index[name].read_text(encoding="utf-8"))
+    own = _read_json(index[name])
     out: dict[str, Any] = {}
     if own.get("inherits"):
         out.update(flatten_orca_profile(kind_dir, own["inherits"], (*seen, name)))
@@ -526,7 +655,221 @@ def flatten_orca_profile(kind_dir: Path, name: str, seen: tuple[str, ...] = ()) 
     return out
 
 
+def orca_compatible(profile: dict[str, Any], machine: str) -> str | None:
+    """None when ``profile`` (flattened) may be used with ``machine`` by
+    Orca's own rule, else the reason it may not."""
+    printers = profile.get("compatible_printers") or []
+    if isinstance(printers, str):
+        printers = [p for p in printers.split(";") if p.strip()]
+    if printers:
+        return None if machine in printers else f"{profile.get('name')!r} does not list {machine!r} in compatible_printers"
+    if str(profile.get("compatible_printers_condition") or "").strip():
+        return (f"{profile.get('name')!r} is limited by a compatible_printers_condition TolerCAD cannot evaluate "
+                "(failing closed)")
+    return None
+
+
+def _first(value: Any) -> str | None:
+    if isinstance(value, list):
+        value = value[0] if value else None
+    return None if value is None else str(value).split(";")[0].strip().strip('"') or None
+
+
+def _float(value: Any) -> float | None:
+    try:
+        return float(_first(value) or "")
+    except ValueError:
+        return None
+
+
+def _area_max(value: Any) -> tuple[float, float] | None:
+    points = value if isinstance(value, list) else str(value or "").split(",")
+    return _bed_max(",".join(str(p) for p in points))
+
+
+@dataclass
+class OrcaPresets:
+    """The three OrcaSlicer presets for one printer + material, flattened."""
+
+    root: Path
+    vendor: str
+    machine: str
+    process: str
+    filament: str
+    machine_cfg: dict[str, Any]
+    process_cfg: dict[str, Any]
+    filament_cfg: dict[str, Any]
+    skipped: list[str] = field(default_factory=list)
+
+    def provenance(self) -> dict[str, Any]:
+        return {"backend": "orcaslicer", "profiles_root": str(self.root), "vendor": self.vendor,
+                "machine": self.machine, "process": self.process, "filament": self.filament,
+                "skipped_filaments": list(self.skipped)}
+
+
+def orca_hints(printer: PrinterProfile) -> dict[str, Any] | None:
+    """``slicer_hints["orcaslicer"]`` with ``filaments`` as ``{material: [names]}``
+    (a pre-v1.3 single ``filament`` string counts as the PLA preset)."""
+    hints = dict(printer.slicer_hints.get("orcaslicer") or {})
+    if not all(hints.get(k) for k in ("vendor", "machine", "process")):
+        return None
+    filaments: dict[str, list[str]] = {}
+    for material, names in dict(hints.get("filaments") or {}).items():
+        filaments[str(material)] = [names] if isinstance(names, str) else [str(n) for n in names]
+    if hints.get("filament") and "pla" not in filaments:
+        filaments["pla"] = [str(hints["filament"])]
+    if not filaments:
+        return None
+    hints["filaments"] = filaments
+    return hints
+
+
+def resolve_orca_presets(root: Path, printer: PrinterProfile, material: MaterialProfile) -> OrcaPresets:
+    """The machine, process and first compatible filament preset for this
+    printer + material, checked against TolerCAD's own printer profile (nozzle
+    and bed) before anything runs. Raises ``SlicerUnavailable`` naming exactly
+    what is missing or mismatched."""
+    hints = orca_hints(printer)
+    if hints is None:
+        raise SlicerUnavailable(f"{printer.id} has no OrcaSlicer presets in its slicer_hints")
+    candidates = hints["filaments"].get(material.id)
+    if not candidates:
+        raise SlicerUnavailable(f"no OrcaSlicer filament preset is mapped for {printer.id} + {material.id}")
+    vendor, machine_name, process_name = str(hints["vendor"]), str(hints["machine"]), str(hints["process"])
+    if not (root / vendor).is_dir() and not (root / f"{vendor}.json").is_file():
+        raise SlicerUnavailable(f"OrcaSlicer vendor folder {vendor!r} not found in {root}")
+    machine = _flatten_orca(root, vendor, "machine", machine_name)
+    process = _flatten_orca(root, vendor, "process", process_name)
+    reason = orca_compatible(process, machine_name)
+    if reason:
+        raise SlicerUnavailable(f"process preset {reason}")
+    nozzle = _float(machine.get("nozzle_diameter"))
+    if nozzle is None or abs(nozzle - printer.nozzle_diameter_mm) > 1e-6:
+        raise SlicerUnavailable(f"machine preset {machine_name!r} has nozzle {machine.get('nozzle_diameter')!r}, "
+                                f"but {printer.id} is a {printer.nozzle_diameter_mm:g} mm nozzle")
+    if printer.bed_shape == "rect":
+        bed = _area_max(machine.get("printable_area"))
+        if bed != (float(printer.bed_x_mm), float(printer.bed_y_mm)):
+            raise SlicerUnavailable(f"machine preset {machine_name!r} has printable area {bed}, but {printer.id} is "
+                                    f"{printer.bed_x_mm:g} x {printer.bed_y_mm:g} mm")
+    skipped: list[str] = []
+    for name in candidates:
+        try:
+            filament = _flatten_orca(root, vendor, "filament", name)
+        except SlicerUnavailable as exc:
+            skipped.append(str(exc))
+            continue
+        reason = orca_compatible(filament, machine_name)
+        if reason:
+            skipped.append(f"filament {reason}")
+            continue
+        return OrcaPresets(root, vendor, machine_name, process_name, name, machine, process, filament, skipped)
+    raise SlicerUnavailable(f"no compatible OrcaSlicer filament preset for {printer.id} + {material.id}: "
+                            + "; ".join(skipped))
+
+
+_ORCA_GENERATED_RE = re.compile(r"^;\s*generated by (OrcaSlicer[^\r\n]*?)(?: on [^\r\n]*)?\s*$", re.M)
+_ORCA_LAYERS_RE = re.compile(r"^;\s*total layer number:\s*(\d+)", re.M)
+_ORCA_TOTAL_TIME_RE = re.compile(r";\s*total estimated time:\s*([^\r\n;]+)", re.I)
+_ORCA_FILAMENT_MM_RE = re.compile(r"^;\s*(?:total )?filament used \[mm\]\s*[=:]\s*([\d.,\s]+)", re.M)
+
+
+def check_orca_gcode(raw: bytes, expected: dict[str, Any]) -> dict[str, Any]:
+    """What an OrcaSlicer .gcode says about itself, and every way it differs
+    from ``expected`` (``printer_settings_id``, ``print_settings_id``,
+    ``filament_settings_id``, ``printer_model``, ``nozzle_diameter_mm``,
+    ``layer_height_mm``, ``bed_mm``). Fail closed: a missing machine, preset
+    or nozzle line is a problem, never assumed to match."""
+    if raw.startswith(_BGCODE_MAGIC):
+        return {"problems": ["binary G-code was written; ASCII G-code is required"]}
+    if b"\x00" in raw:
+        return {"problems": ["the G-code contains NUL bytes; it is not ASCII text"]}
+    gcode = raw.decode("utf-8", errors="replace")
+    problems: list[str] = []
+    m = _ORCA_GENERATED_RE.search(gcode[:20_000])
+    facts: dict[str, Any] = {"generated_by": m.group(1).strip() if m else None}
+    if not m:
+        problems.append("no '; generated by OrcaSlicer' header line")
+    for key in ("printer_settings_id", "print_settings_id", "filament_settings_id", "printer_model",
+                "enable_support", "brim_width", "skirt_loops"):
+        facts[key] = _first(gcode_setting(gcode, key))
+    for key in ("printer_settings_id", "print_settings_id", "filament_settings_id"):
+        want = expected.get(key)
+        if want and facts[key] is None:
+            problems.append(f"no {key} in the G-code config block")
+        elif want and facts[key] != want:
+            problems.append(f"{key} is {facts[key]!r}, expected {want!r}")
+    if expected.get("printer_model") and facts["printer_model"] not in (None, expected["printer_model"]):
+        problems.append(f"printer_model is {facts['printer_model']!r}, expected {expected['printer_model']!r}")
+    for key, name in (("nozzle_diameter", "nozzle_diameter_mm"), ("layer_height", "layer_height_mm")):
+        got = gcode_setting(gcode, key)
+        facts[name] = _float(got)
+        want = expected.get(name)
+        if want is not None and (facts[name] is None or abs(facts[name] - float(want)) > 1e-6):
+            problems.append(f"{key} is {got!r}, expected {float(want):g}")
+    facts["bed_mm"] = _area_max(gcode_setting(gcode, "printable_area"))
+    if expected.get("bed_mm") and facts["bed_mm"] != tuple(float(v) for v in expected["bed_mm"]):
+        problems.append(f"printable_area is {facts['bed_mm']}, expected {tuple(expected['bed_mm'])} mm")
+    m = _ORCA_LAYERS_RE.search(gcode)
+    facts["layers"] = int(m.group(1)) if m else gcode.count("; CHANGE_LAYER") or gcode.count(";LAYER_CHANGE")
+    facts["extrusion_moves"] = len(re.findall(r"^G1 [^;\n]*\bE-?\d*\.?\d+", gcode, re.M))
+    if facts["layers"] < 1 or facts["extrusion_moves"] < 1:
+        problems.append(f"no printed layers ({facts['layers']} layers, {facts['extrusion_moves']} extrusions)")
+    m = _ORCA_FILAMENT_MM_RE.search(gcode)
+    try:
+        facts["filament_mm"] = sum(float(v) for v in m.group(1).split(",") if v.strip()) if m else None
+    except ValueError:
+        facts["filament_mm"] = None
+    return {"problems": problems, "facts": facts, "text": gcode}
+
+
+def gcode_from_3mf(path: Path) -> list[tuple[str, bytes]]:
+    """``(member, bytes)`` for each ``Metadata/plate_<n>.gcode`` in a sliced
+    ``.gcode.3mf`` / ``.3mf`` archive."""
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return [(name, zf.read(name)) for name in sorted(zf.namelist())
+                    if re.fullmatch(r"Metadata/plate_\d+\.gcode", name)]
+    except (OSError, zipfile.BadZipFile):
+        return []
+
+
+def read_orca_output(outdir: Path) -> tuple[bytes, str]:
+    """The single plate's G-code OrcaSlicer wrote into ``outdir``: a plain
+    ``.gcode`` (``plate_1.gcode``) or the plate inside a ``.gcode.3mf``.
+    Zero or several plates fail closed."""
+    plain = sorted(p for p in outdir.rglob("*.gcode") if p.is_file())
+    if len(plain) == 1:
+        return plain[0].read_bytes(), "gcode"
+    if len(plain) > 1:
+        raise SlicerUnavailable(f"OrcaSlicer wrote {len(plain)} G-code plates; TolerCAD exports one plate per file")
+    plates = [item for archive in sorted(outdir.rglob("*.3mf")) for item in gcode_from_3mf(archive)]
+    if len(plates) == 1:
+        return plates[0][1], "gcode.3mf"
+    if len(plates) > 1:
+        raise SlicerUnavailable(f"OrcaSlicer wrote {len(plates)} plates in .gcode.3mf; TolerCAD exports one plate per file")
+    raise SlicerUnavailable("OrcaSlicer wrote no .gcode or sliced .gcode.3mf")
+
+
+def orca_estimates(gcode: str) -> dict[str, Any]:
+    from dana.plugins.manufacturing.dfm import _duration_s, parse_gcode_estimates
+
+    estimates = parse_gcode_estimates(gcode)
+    if estimates.get("print_time_s") is None:
+        m = _ORCA_TOTAL_TIME_RE.search(gcode)
+        if m:
+            estimates["print_time_s"] = _duration_s(m.group(1))
+    return estimates
+
+
 class OrcaSlicerBackend:
+    """OrcaSlicer CLI for the Bambu and Voron profiles: presets resolved and
+    cross-checked before running, output header checked after; the machine
+    confirmation and the CNC / metal refusal are ``plate_packer.export_gcode``'s
+    gates, which run before this backend is ever chosen."""
+
     name = "orcaslicer"
 
     def __init__(self, executable: str | None = None) -> None:
@@ -534,85 +877,156 @@ class OrcaSlicerBackend:
 
     @property
     def executable(self) -> str | None:
-        return self._exe or find_orcaslicer()
+        return self._exe if self._exe is not None else find_orcaslicer()
 
-    def _hints(self, printer: PrinterProfile) -> dict[str, Any] | None:
-        hints = dict(printer.slicer_hints.get("orcaslicer") or {})
-        return hints if all(hints.get(k) for k in ("vendor", "machine", "process", "filament")) else None
+    def presets(self, printer: PrinterProfile, material: MaterialProfile) -> OrcaPresets:
+        exe = self.executable
+        if not exe:
+            raise SlicerUnavailable(f"OrcaSlicer not found (set {ORCA_PATH_ENV} to orca-slicer)")
+        root = orca_profiles_root(exe)
+        if root is None:
+            raise SlicerUnavailable(f"OrcaSlicer profiles folder not found next to {exe} "
+                                    f"(set {ORCA_PROFILES_ENV} to its resources/profiles)")
+        return resolve_orca_presets(root, printer, material)
+
+    def why_unavailable(self, printer: PrinterProfile, material: MaterialProfile) -> str | None:
+        if orca_hints(printer) is None:
+            return f"no OrcaSlicer presets for {printer.id}"
+        try:
+            self.presets(printer, material)
+        except SlicerUnavailable as exc:
+            return str(exc)
+        return None
 
     def available_for(self, printer: PrinterProfile, material: MaterialProfile) -> bool:
-        hints, exe = self._hints(printer), self.executable
-        if not hints or not exe or material.id != "pla":  # hints name a PLA filament preset only
-            return False
-        root = _orca_profiles_root(exe)
-        return bool(root and (root / hints["vendor"]).is_dir())
+        return self.why_unavailable(printer, material) is None
+
+    @staticmethod
+    def expected_header(presets: OrcaPresets, printer: PrinterProfile, quality: PrintQualityPreset) -> dict[str, Any]:
+        return {"printer_settings_id": presets.machine, "print_settings_id": presets.process,
+                "filament_settings_id": presets.filament,
+                "printer_model": _first(presets.machine_cfg.get("printer_model")),
+                "nozzle_diameter_mm": printer.nozzle_diameter_mm, "layer_height_mm": quality.layer_height_mm,
+                "bed_mm": (printer.bed_x_mm, printer.bed_y_mm) if printer.bed_shape == "rect" else None}
+
+    @staticmethod
+    def command(exe: str, machine: Path, process: Path, filament: Path, outdir: Path, model: Path, *,
+                keep_positions: bool) -> list[str]:
+        return [exe, "--load-settings", f"{machine};{process}", "--load-filaments", str(filament),
+                "--arrange", "0" if keep_positions else "1", "--orient", "0",
+                "--slice", "0", "--outputdir", str(outdir), str(model)]
 
     def slice_to(self, model_path: Path, out_path: Path, printer: PrinterProfile, material: MaterialProfile,
-                 quality: PrintQualityPreset, *, timeout: float = SLICE_TIMEOUT_S, **_: Any) -> dict[str, Any]:
-        from dana.plugins.manufacturing.dfm import parse_gcode_estimates
-
-        exe, hints = self.executable, self._hints(printer)
-        if not exe or not hints or not self.available_for(printer, material):
-            raise SlicerUnavailable(f"OrcaSlicer or its {printer.id} profiles not available")
-        vendor = _orca_profiles_root(exe) / hints["vendor"]  # type: ignore[operator]
-        machine = flatten_orca_profile(vendor / "machine", hints["machine"])
-        process = flatten_orca_profile(vendor / "process", hints["process"])
-        filament = flatten_orca_profile(vendor / "filament", hints["filament"])
+                 quality: PrintQualityPreset, *, supports: bool = False, keep_positions: bool = False,
+                 timeout: float = SLICE_TIMEOUT_S) -> dict[str, Any]:
+        """Slice into ``out_path`` (always plain ASCII G-code, also when Orca
+        wrote a ``.gcode.3mf``); returns estimates, the header check and the
+        preset provenance."""
+        exe = self.executable
+        presets = self.presets(printer, material)
+        assert exe  # presets() raised otherwise
+        process = dict(presets.process_cfg)
         notes = []
-        if not math.isclose(float(process.get("layer_height", quality.layer_height_mm)), quality.layer_height_mm):
-            notes.append(f"process {hints['process']!r} layer_height overridden to {quality.layer_height_mm:g} mm")
-            process["layer_height"] = f"{quality.layer_height_mm:g}"
+        if not math.isclose(_float(process.get("layer_height")) or quality.layer_height_mm, quality.layer_height_mm):
+            notes.append(f"process {presets.process!r} layer_height overridden to {quality.layer_height_mm:g} mm")
+        process["layer_height"] = f"{quality.layer_height_mm:g}"
+        process["enable_support"] = "1" if supports else "0"
+        notes += [f"skipped {s}" for s in presets.skipped]
+        expected = self.expected_header(presets, printer, quality)
         with tempfile.TemporaryDirectory(prefix="dana_orca_") as tmp:
             paths = []
-            for label, data in (("machine", machine), ("process", process), ("filament", filament)):
+            for label, data in (("machine", presets.machine_cfg), ("process", process), ("filament", presets.filament_cfg)):
                 path = Path(tmp) / f"{label}.json"
                 path.write_text(json.dumps(data), encoding="utf-8")
                 paths.append(path)
             outdir = Path(tmp) / "out"
             outdir.mkdir()
-            proc = _run([exe, "--load-settings", f"{paths[0]};{paths[1]}", "--load-filaments", str(paths[2]),
-                         "--slice", "0", "--outputdir", str(outdir), str(model_path)], timeout)
-            written = sorted(outdir.glob("*.gcode"))
-            if proc.returncode != 0 or not written:
-                raise SlicerUnavailable(f"OrcaSlicer did not write G-code: {_tail(proc)}")
-            out_path.unlink(missing_ok=True)
-            shutil.move(str(written[0]), out_path)
-        gcode = out_path.read_text(encoding="utf-8", errors="replace")
-        found = gcode_printer_id(gcode)
-        return {"estimates": parse_gcode_estimates(gcode), "notes": notes, "expected_printer": hints["machine"],
-                "header_printer": found, "verified": found == hints["machine"], "stability_issues": []}
+            proc = _run(self.command(exe, paths[0], paths[1], paths[2], outdir, Path(model_path),
+                                     keep_positions=keep_positions), timeout)
+            if proc.returncode != 0:
+                raise SlicerUnavailable(f"OrcaSlicer failed: {_tail(proc)}")
+            raw, output_format = read_orca_output(outdir)
+        check = check_orca_gcode(raw, expected)
+        if "text" not in check:
+            raise SlicerUnavailable(f"OrcaSlicer output rejected: {check['problems'][0]}")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.unlink(missing_ok=True)
+        out_path.write_bytes(raw)
+        gcode = check["text"]
+        estimates = orca_estimates(gcode)
+        if estimates.get("print_time_s") is None:
+            check["problems"].append("the G-code has no print time estimate")
+        if not estimates.get("filament_g"):
+            check["problems"].append("the G-code reports no filament use")
+        if check["facts"].get("filament_mm"):
+            estimates["filament_m"] = round(check["facts"]["filament_mm"] / 1000.0, 3)
+        found = check["facts"].get("printer_settings_id")
+        return {"estimates": estimates, "notes": notes, "expected_printer": presets.machine, "header_printer": found,
+                "verified": found == presets.machine and not check["problems"], "problems": check["problems"],
+                "facts": check["facts"], "supports_enabled": bool(supports), "stability_issues": [],
+                "presets": presets.provenance(), "output_format": output_format}
 
     def estimate(self, model_path: Path, printer: PrinterProfile, material: MaterialProfile,
-                 quality: PrintQualityPreset, *, timeout: float = SLICE_TIMEOUT_S, **_: Any) -> SliceEstimate:
+                 quality: PrintQualityPreset, *, supports: bool = False, timeout: float = SLICE_TIMEOUT_S,
+                 **_: Any) -> SliceEstimate:
         with tempfile.TemporaryDirectory(prefix="dana_orca_est_") as tmp:
             result = self.slice_to(Path(model_path), Path(tmp) / "estimate.gcode", printer, material, quality,
-                                   timeout=timeout)
+                                   supports=supports, timeout=timeout)
+        if not result["verified"]:
+            problems = "; ".join(result.get("problems") or ())
+            raise SlicerUnavailable(
+                f"OrcaSlicer G-code names printer {result['header_printer']!r}, expected {result['expected_printer']!r}"
+                + (f" ({problems})" if problems else ""))
         est = result["estimates"]
-        if not result["verified"] or est.get("print_time_s") is None:
-            raise SlicerUnavailable("OrcaSlicer output did not name the expected printer or had no time")
         grams = float(est.get("filament_g") or 0.0)
         mm3 = float(est.get("filament_cm3") or grams / material.density_g_cm3) * 1000.0
         return SliceEstimate(
             estimate_source=SLICER_VERIFIED, backend_name=self.name, print_time_s=float(est["print_time_s"]),
             layer_height_mm=quality.layer_height_mm, notes=result["notes"],
-            details={"printer_settings_id": result["header_printer"]},
+            details={"printer_settings_id": result["header_printer"], "presets": result["presets"],
+                     "supports_enabled": supports},
             **_filament_numbers(mm3, printer, material),
         )
 
 
 # --- selection ----------------------------------------------------------------------------------
 
+BACKEND_NAMES = ("prusaslicer", "orcaslicer")
+
 
 def slicer_backends() -> list[Any]:
-    """Real slicers in preference order (PrusaSlicer, then OrcaSlicer)."""
+    """Real slicers in preference order (PrusaSlicer, then OrcaSlicer). Each
+    serves only printers whose own slicer_hints name its presets, so a Bambu
+    or Voron printer never gets PrusaSlicer profiles."""
     return [PrusaSlicerBackend(), OrcaSlicerBackend()]
 
 
-def verified_backend_for(printer: PrinterProfile, material: MaterialProfile) -> Any | None:
-    for backend in slicer_backends():
-        if backend.available_for(printer, material):
-            return backend
+def verified_backend_for(printer: PrinterProfile, material: MaterialProfile,
+                         backend: str | None = None) -> Any | None:
+    """The first backend that can serve this printer + material, or only the
+    named one (``"prusaslicer"`` / ``"orcaslicer"``) when ``backend`` is given."""
+    if backend is not None and backend not in BACKEND_NAMES:
+        raise ValueError(f"slicer backend must be one of {', '.join(BACKEND_NAMES)}, not {backend!r}")
+    for candidate in slicer_backends():
+        if backend is not None and candidate.name != backend:
+            continue
+        if candidate.available_for(printer, material):
+            return candidate
     return None
+
+
+def unavailable_reasons(printer: PrinterProfile, material: MaterialProfile, backend: str | None = None) -> list[str]:
+    """Why each (or the named) backend cannot serve this printer + material."""
+    out = []
+    for candidate in slicer_backends():
+        if backend is not None and candidate.name != backend:
+            continue
+        why = getattr(candidate, "why_unavailable", None)
+        reason = why(printer, material) if why else (
+            None if candidate.available_for(printer, material) else "not available")
+        if reason:
+            out.append(f"{candidate.name}: {reason}")
+    return out
 
 
 def estimate(model_path: str | Path, printer: PrinterProfile, material: MaterialProfile,

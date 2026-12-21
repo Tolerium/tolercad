@@ -471,6 +471,7 @@ def export_gcode(
     layer_height_mm: float,
     confirm_machine_match: bool,
     timeout: float | None = None,
+    slicer_backend: str | None = None,
 ) -> dict[str, Any]:
     """Slice ``model_path`` (an STL, or a plate 3MF whose layout is kept)
     into ``out_path``. Refuses unless ``confirm_machine_match`` is True and a
@@ -478,12 +479,14 @@ def export_gcode(
     ``{"ok": False, "error", "code"}`` instead of raising. ``code`` is
     "unconfirmed" (HTTP 400) or "no_slicer" (HTTP 503). A CNC or metal process
     id is refused first, whatever ``confirm_machine_match`` says
-    ("process_gcode_refused")."""
+    ("process_gcode_refused"). ``slicer_backend`` ("prusaslicer" /
+    "orcaslicer") pins the backend; it is never swapped for another one."""
     from dana.plugins.manufacturing.process_dfm import gcode_refusal
     from dana.plugins.manufacturing.profiles import get_material, get_printer
     from dana.plugins.manufacturing.slicer_backends import (
         SLICE_TIMEOUT_S,
         SlicerUnavailable,
+        unavailable_reasons,
         verified_backend_for,
     )
 
@@ -497,12 +500,19 @@ def export_gcode(
         quality = quality_for_layer(float(layer_height_mm))
     except (KeyError, ValueError) as exc:
         return {"ok": False, "code": "bad_request", "error": str(exc)}
-    backend = verified_backend_for(printer, material)
+    try:
+        backend = (verified_backend_for(printer, material, slicer_backend) if slicer_backend
+                   else verified_backend_for(printer, material))
+    except ValueError as exc:
+        return {"ok": False, "code": "bad_request", "error": str(exc)}
     if backend is None:
+        reasons = unavailable_reasons(printer, material, slicer_backend)
+        named = f"The requested {slicer_backend} backend has no" if slicer_backend else "No installed slicer has"
         return {"ok": False, "code": "no_slicer", "error": (
-            f"No installed slicer has presets for the {printer.display_name} with {material.display_name}, so no "
+            f"{named} usable presets for the {printer.display_name} with {material.display_name}, so no "
             "G-code was written (TolerCAD never writes G-code without a real slicer). Export the .3mf plate and "
-            "slice it in your printer's own slicer, or install PrusaSlicer/OrcaSlicer.")}
+            "slice it in your printer's own slicer, or install PrusaSlicer/OrcaSlicer."
+            + (f" Details: {'; '.join(reasons)}" if reasons else "")), "reasons": reasons}
     model_path, out_path = Path(model_path), Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -536,7 +546,8 @@ def export_gcode(
                     "filament_settings_id": facts.get("filament_settings_id"), "generated_by": facts.get("generated_by"),
                     "nozzle_diameter_mm": printer.nozzle_diameter_mm, "material_id": material.id,
                     "layer_height_mm": quality.layer_height_mm, "gcode_dialect": printer.gcode_dialect,
-                    "gcode_format": "ascii"},
+                    "gcode_format": "ascii", "slicer_output_format": result.get("output_format", "gcode"),
+                    "slicer_presets": result.get("presets")},
         "warnings": [
             f"Only for a {printer.display_name} with a {printer.nozzle_diameter_mm:g} mm nozzle and "
             f"{material.display_name}; check the first layer before walking away.",

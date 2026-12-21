@@ -34,6 +34,8 @@ class FakeEnv:
         self.prusa: str | None = str(self._touch(tmp_path / "prusa-slicer-console.exe"))
         self.prusa_help = "PrusaSlicer-2.9.7 based on Slic3r (with GUI support)\n"
         self.orca: str | None = None
+        self.orca_presets: dict = {"root": str(tmp_path / "orca" / "resources" / "profiles"),
+                                   "checked": ["bambu_p1s_x1c (abs, asa, petg, pla, tpu)"], "missing": []}
         self.engine = "real"
         self.presets: dict = {"vendor_ini": str(tmp_path / "PrusaResearch.ini"),
                               "checked": ["prusa_mk4s", "prusa_mk4s_hf"], "missing": []}
@@ -64,6 +66,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeEnv:
     monkeypatch.setattr(doctor, "_run_freecad_probe", lambda script, timeout: fake.probe)
     monkeypatch.setattr(doctor, "_find_prusaslicer", lambda: fake.prusa)
     monkeypatch.setattr(doctor, "_find_orcaslicer", lambda: fake.orca)
+    monkeypatch.setattr(doctor, "_orca_preset_report", lambda exe: fake.orca_presets)
+    monkeypatch.delenv("DANA_ORCA_PATH", raising=False)
     monkeypatch.setattr(doctor, "_prusa_preset_report", lambda exe: fake.presets)
     monkeypatch.setattr(doctor, "_cad_engine_choice", lambda: fake.engine)
     monkeypatch.setattr(doctor, "_run", fake.run)
@@ -103,7 +107,7 @@ def test_all_healthy(env: FakeEnv) -> None:
     assert "v1.3.0-test" in checks["python"]["detail"]
     assert checks["temp_dir"]["status"] == "ok"
     assert checks["export_dir"]["status"] == "ok"
-    assert all(not c["remediation"] for c in report["checks"])
+    assert all(not c["remediation"] for c in report["checks"] if c["status"] != "info")
 
 
 def test_no_network_calls(env: FakeEnv, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -120,7 +124,42 @@ def test_orcaslicer_found_is_ok_and_never_executed(env: FakeEnv, tmp_path: Path)
     checks = _by_name(doctor.run_doctor())
     assert checks["orcaslicer"]["status"] == "ok"
     assert checks["orcaslicer"]["path"] == env.orca
+    assert "presets verified for bambu_p1s_x1c" in checks["orcaslicer"]["detail"]
+    assert "binary not executed" in checks["orcaslicer"]["detail"]
     assert not any(env.orca in cmd for cmd in env.commands)
+
+
+def test_orcaslicer_missing_is_info_with_setup_steps_and_never_breaks_strict(env: FakeEnv) -> None:
+    report = doctor.run_doctor(strict=True)
+    orca = _by_name(report)["orcaslicer"]
+    assert orca["status"] == "info" and report["exit_code"] == 0
+    assert any("DANA_ORCA_PATH" in step for step in orca["remediation"])
+    text = doctor.format_report(report)
+    assert "Optional setup (never affects the exit code):" in text and "DANA_ORCA_PATH" in text
+
+
+def test_orca_path_override_to_a_missing_file_warns(env: FakeEnv, tmp_path: Path,
+                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DANA_ORCA_PATH", str(tmp_path / "gone" / "orca-slicer.exe"))
+    orca = _by_name(doctor.run_doctor())["orcaslicer"]
+    assert orca["status"] == "warn" and "does not exist" in orca["detail"]
+
+
+def test_orca_missing_presets_warn_and_fail_strict(env: FakeEnv, tmp_path: Path) -> None:
+    env.orca = str(tmp_path / "orca-slicer.exe")
+    env.orca_presets = {**env.orca_presets, "missing": ["voron_2_4_300+pla: OrcaSlicer machine profile not found"]}
+    assert doctor.run_doctor()["exit_code"] == 0
+    report = doctor.run_doctor(strict=True)
+    orca = _by_name(report)["orcaslicer"]
+    assert orca["status"] == "warn" and "voron_2_4_300+pla" in orca["detail"] and report["exit_code"] == 1
+    assert not any(env.orca in cmd for cmd in env.commands)
+
+
+def test_orca_without_a_profiles_folder_warns(env: FakeEnv, tmp_path: Path) -> None:
+    env.orca = str(tmp_path / "orca-slicer.exe")
+    env.orca_presets = {"root": None, "checked": [], "missing": []}
+    orca = _by_name(doctor.run_doctor())["orcaslicer"]
+    assert orca["status"] == "warn" and any("DANA_ORCA_PROFILES_DIR" in step for step in orca["remediation"])
 
 
 # --- FreeCAD ------------------------------------------------------------------

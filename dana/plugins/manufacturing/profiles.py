@@ -142,6 +142,50 @@ _PRUSA_MK4S_HF_HINTS = {
     },
 }
 
+# OrcaSlicer system presets (names checked against the OrcaSlicer repository's
+# BBL.json / Voron.json / OrcaFilamentLibrary.json indexes and preset JSON).
+# Each material lists candidates; the backend takes the first one that exists
+# in the installed OrcaSlicer AND is compatible with the machine by Orca's own
+# compatible_printers rule, and reports which one it used. "Bambu PLA Basic
+# @BBL X1C" is NOT used for the P1S: its compatible_printers lists only the
+# X1C/X1E. Voron ships no filament presets of its own; Orca's generic
+# "@System" filaments are the ones it offers.
+_SYSTEM_FILAMENTS = {"pla": "Generic PLA @System", "petg": "Generic PETG @System", "abs": "Generic ABS @System",
+                     "asa": "Generic ASA @System", "tpu": "Generic TPU @System"}
+_BAMBU_P1S_HINTS = {
+    "orcaslicer": {
+        "vendor": "BBL",
+        "machine": "Bambu Lab P1S 0.4 nozzle",
+        "process": "0.20mm Standard @BBL X1C",  # its compatible_printers includes the P1S
+        "filaments": {
+            "pla": ["Bambu PLA Basic @BBL P1S 0.4 nozzle", _SYSTEM_FILAMENTS["pla"]],
+            **{m: [name] for m, name in _SYSTEM_FILAMENTS.items() if m != "pla"},
+        },
+    },
+}
+_BAMBU_A1_MINI_HINTS = {
+    "orcaslicer": {
+        "vendor": "BBL",
+        "machine": "Bambu Lab A1 mini 0.4 nozzle",
+        "process": "0.20mm Standard @BBL A1M",
+        "filaments": {
+            "pla": ["Bambu PLA Basic @BBL A1M", _SYSTEM_FILAMENTS["pla"]],
+            "petg": ["Generic PETG @BBL A1M", _SYSTEM_FILAMENTS["petg"]],
+            "tpu": ["Generic TPU @BBL A1M", _SYSTEM_FILAMENTS["tpu"]],
+            "abs": [_SYSTEM_FILAMENTS["abs"]],
+            "asa": [_SYSTEM_FILAMENTS["asa"]],
+        },
+    },
+}
+_VORON_24_300_HINTS = {
+    "orcaslicer": {
+        "vendor": "Voron",
+        "machine": "Voron 2.4 300 0.4 nozzle",
+        "process": "0.20mm Standard @Voron",
+        "filaments": {m: [name] for m, name in _SYSTEM_FILAMENTS.items()},
+    },
+}
+
 BUNDLED_PRINTERS: tuple[PrinterProfile, ...] = (
     PrinterProfile(
         id="prusa_mk4s", display_name="Prusa MK4S", manufacturer="Prusa Research",
@@ -162,9 +206,7 @@ BUNDLED_PRINTERS: tuple[PrinterProfile, ...] = (
         bed_shape="rect", bed_x_mm=256, bed_y_mm=256, max_z_mm=256, keepout_margin_mm=5,
         nozzle_diameter_mm=0.4, min_wall_mm=0.8, max_volumetric_flow_mm3_s=21,
         kinematics="corexy", heated_bed=True, enclosed=True, gcode_dialect="bambu", layer_overhead_s=4.0,
-        slicer_hints={"orcaslicer": {"vendor": "BBL", "machine": "Bambu Lab P1S 0.4 nozzle",
-                                     "process": "0.20mm Standard @BBL X1C",
-                                     "filament": "Bambu PLA Basic @BBL X1C"}},
+        slicer_hints=_BAMBU_P1S_HINTS,
     ),
     PrinterProfile(
         id="bambu_a1_mini", display_name="Bambu Lab A1 mini", manufacturer="Bambu Lab",
@@ -172,17 +214,14 @@ BUNDLED_PRINTERS: tuple[PrinterProfile, ...] = (
         nozzle_diameter_mm=0.4, min_wall_mm=0.8, max_volumetric_flow_mm3_s=18,
         kinematics="bedslinger_input_shaper", heated_bed=True, enclosed=False, gcode_dialect="bambu",
         layer_overhead_s=5.0,
-        slicer_hints={"orcaslicer": {"vendor": "BBL", "machine": "Bambu Lab A1 mini 0.4 nozzle",
-                                     "process": "0.20mm Standard @BBL A1M",
-                                     "filament": "Bambu PLA Basic @BBL A1M"}},
+        slicer_hints=_BAMBU_A1_MINI_HINTS,
     ),
     PrinterProfile(
         id="voron_2_4_300", display_name="Voron 2.4 (300 mm)", manufacturer="Voron Design (DIY)",
         bed_shape="rect", bed_x_mm=300, bed_y_mm=300, max_z_mm=280, keepout_margin_mm=5,
         nozzle_diameter_mm=0.4, min_wall_mm=0.8, max_volumetric_flow_mm3_s=24,
         kinematics="corexy", heated_bed=True, enclosed=True, gcode_dialect="klipper", layer_overhead_s=4.0,
-        slicer_hints={"orcaslicer": {"vendor": "Voron", "machine": "Voron 2.4 300 0.4 nozzle",
-                                     "process": "0.20mm Standard @Voron", "filament": "Voron Generic PLA"}},
+        slicer_hints=_VORON_24_300_HINTS,
     ),
     PrinterProfile(
         id="ultimaker_s7", display_name="UltiMaker S7", manufacturer="UltiMaker",

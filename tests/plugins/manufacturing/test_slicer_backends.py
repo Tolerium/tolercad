@@ -1,4 +1,7 @@
-"""Slicer adapters: analytical fallback, PrusaSlicer/Orca adapters (scripted), labels."""
+"""Slicer adapters: analytical fallback, PrusaSlicer/Orca adapters (scripted), labels.
+
+The OrcaSlicer slicing contract (presets, CLI call, header checks, gates) is
+tested in test_orca_backend.py."""
 
 from __future__ import annotations
 
@@ -293,31 +296,6 @@ def test_flatten_orca_profile_merges_inherits(tmp_path) -> None:
     exe = _orca_tree(tmp_path)
     flat = S.flatten_orca_profile(exe.parent / "resources" / "profiles" / "BBL" / "machine", "Bambu Lab P1S 0.4 nozzle")
     assert flat["printable_area"][1] == "256x0" and flat["nozzle_diameter"] == ["0.4"] and "inherits" not in flat
-
-
-def test_orca_backend_slices_with_flattened_json(tmp_path, pla, monkeypatch) -> None:
-    exe = _orca_tree(tmp_path)
-    monkeypatch.setenv(S.ORCA_PATH_ENV, str(exe))
-    monkeypatch.delenv(S.ORCA_PROFILES_ENV, raising=False)
-    seen: dict[str, object] = {}
-
-    def fake_run(command, capture_output, text, timeout, check):  # noqa: ARG001
-        machine, process = command[command.index("--load-settings") + 1].split(";")
-        seen["machine"] = json.loads(Path(machine).read_text(encoding="utf-8"))
-        outdir = Path(command[command.index("--outputdir") + 1])
-        (outdir / "plate_1.gcode").write_text(
-            "; estimated printing time (normal mode) = 50m 0s\n; total filament weight [g] = 9.0\n"
-            "; printer_settings_id = Bambu Lab P1S 0.4 nozzle\n", encoding="utf-8")
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    monkeypatch.setattr(S.subprocess, "run", fake_run)
-    p1s = P.get_printer("bambu_p1s_x1c", tmp_path)
-    backend = S.OrcaSlicerBackend()
-    assert backend.available_for(p1s, pla) and not backend.available_for(p1s, P.get_material("abs", tmp_path))
-    est = backend.estimate(_box_stl(tmp_path), p1s, pla, P.quality_for_layer(0.2))
-    assert est.estimate_source == S.SLICER_VERIFIED and est.backend_name == "orcaslicer"
-    assert est.print_time_s == 3000 and est.filament_g == 9.0
-    assert seen["machine"]["printable_area"][2] == "256x256"
 
 
 def test_orca_absent_means_unavailable(tmp_path, pla, monkeypatch) -> None:

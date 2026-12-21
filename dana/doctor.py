@@ -141,6 +141,40 @@ def _find_orcaslicer() -> str | None:
     return find_orcaslicer()
 
 
+def _orca_preset_report(exe: str) -> dict[str, Any]:
+    """Which bundled printers' OrcaSlicer presets resolve from the install's
+    JSON profiles (read only; OrcaSlicer itself is never executed):
+    ``{"root", "checked", "missing"}``."""
+    from dana.plugins.manufacturing.profiles import BUNDLED_MATERIALS, BUNDLED_PRINTERS
+    from dana.plugins.manufacturing.slicer_backends import (
+        SlicerUnavailable,
+        orca_hints,
+        orca_profiles_root,
+        resolve_orca_presets,
+    )
+
+    root = orca_profiles_root(exe)
+    report: dict[str, Any] = {"root": str(root) if root else None, "checked": [], "missing": []}
+    if root is None:
+        return report
+    materials = {m.id: m for m in BUNDLED_MATERIALS}
+    for printer in BUNDLED_PRINTERS:
+        hints = orca_hints(printer)
+        if hints is None:
+            continue
+        ok = []
+        for material_id in sorted(hints["filaments"]):
+            if material_id not in materials:
+                continue
+            try:
+                resolve_orca_presets(root, printer, materials[material_id])
+                ok.append(material_id)
+            except SlicerUnavailable as exc:
+                report["missing"].append(f"{printer.id}+{material_id}: {exc}")
+        report["checked"].append(f"{printer.id} ({', '.join(ok) or 'none'})")
+    return report
+
+
 def _run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> tuple[int, str]:
     """(exit code, stdout + stderr). Raises OSError / TimeoutExpired."""
     proc = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False,
@@ -233,6 +267,24 @@ def _prusaslicer_install_steps() -> list[str]:
         "linux": [
             "sudo apt-get install -y prusa-slicer   # Ubuntu 26.04+ ships 2.9.x; older distros: Flathub",
             'export DANA_SLICER_PATH="$(command -v prusa-slicer)"',
+        ],
+    }[_os_key()]
+
+
+def _orcaslicer_install_steps() -> list[str]:
+    return {
+        "windows": [
+            "# https://github.com/OrcaSlicer/OrcaSlicer/releases  (OrcaSlicer_Windows_Installer_V<x.y.z>_x64.exe)",
+            '$env:DANA_ORCA_PATH = "C:\\Program Files\\OrcaSlicer\\orca-slicer.exe"',
+        ],
+        "macos": [
+            "# https://github.com/OrcaSlicer/OrcaSlicer/releases  (OrcaSlicer_Mac_universal_V<x.y.z>.dmg)",
+            'export DANA_ORCA_PATH="/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer"',
+        ],
+        "linux": [
+            "# https://github.com/OrcaSlicer/OrcaSlicer/releases  (OrcaSlicer_Linux_AppImage_*.AppImage)",
+            "./OrcaSlicer_Linux_AppImage_*.AppImage --appimage-extract",
+            'export DANA_ORCA_PATH="$PWD/squashfs-root/bin/orca-slicer"',
         ],
     }[_os_key()]
 
@@ -351,12 +403,34 @@ def check_prusaslicer() -> CheckResult:
 
 
 def check_orcaslicer() -> CheckResult:
-    # Never executed: OrcaSlicer's CLI may open its GUI on Windows.
+    """Optional backend for the Bambu P1S / A1 mini and Voron 2.4 profiles.
+    Never executed (its CLI may open a GUI window on Windows): doctor only
+    checks that the install's JSON presets resolve and match the printers."""
     path = _find_orcaslicer()
+    override = (os.environ.get("DANA_ORCA_PATH") or "").strip()
     if not path:
+        if override:
+            return CheckResult("orcaslicer", WARN, False, None, override,
+                               "DANA_ORCA_PATH points at a file that does not exist; Bambu/Voron slicing is unavailable "
+                               "(analytical estimates still work)", _orcaslicer_install_steps())
         return CheckResult("orcaslicer", INFO, False, None, None,
-                           "not installed (optional backend for Bambu/Voron slicer-verified estimates; DANA_ORCA_PATH)")
-    return CheckResult("orcaslicer", OK, False, None, path, "found (optional backend)")
+                           "not installed (optional backend for bambu_p1s_x1c, bambu_a1_mini and voron_2_4_300 "
+                           "slicer-verified estimates and G-code; analytical estimates still work)",
+                           _orcaslicer_install_steps())
+    presets = _orca_preset_report(path)
+    if presets["root"] is None:
+        return CheckResult("orcaslicer", WARN, False, None, path,
+                           "OrcaSlicer found, but its resources/profiles folder was not found next to it",
+                           ["# point TolerCAD at the profiles shipped with your OrcaSlicer install:",
+                            _env_assignment("DANA_ORCA_PROFILES_DIR", "<orcaslicer>/resources/profiles")])
+    if presets["missing"]:
+        return CheckResult("orcaslicer", WARN, False, None, path,
+                           f"profiles {presets['root']} lack presets TolerCAD needs: {'; '.join(presets['missing'])}",
+                           ["# install the latest OrcaSlicer, whose bundled profiles have these presets",
+                            *_orcaslicer_install_steps()])
+    return CheckResult("orcaslicer", OK, False, None, path,
+                       f"presets verified for {', '.join(presets['checked'])} ({presets['root']}); binary not "
+                       "executed by doctor")
 
 
 def check_printer_profiles() -> CheckResult:
@@ -539,7 +613,13 @@ def format_report(report: dict[str, Any]) -> str:
         for c in fixes:
             lines.append(f"  {_LABELS[c['status']]} {c['name']}:")
             lines += [f"    {step}" for step in c["remediation"]]
-    counts = {s: sum(1 for c in checks if c["status"] == s) for s in (OK, WARN, FAIL, INFO)}
+    optional = [c for c in checks if c["status"] == INFO and c["remediation"]]
+    if optional:
+        lines += ["", "Optional setup (never affects the exit code):"]
+        for c in optional:
+            lines.append(f"  {c['name']}:")
+            lines += [f"    {step}" for step in c["remediation"]]
+    counts ={s: sum(1 for c in checks if c["status"] == s) for s in (OK, WARN, FAIL, INFO)}
     lines += ["", f"Result: {report['status'].upper()} ({counts[OK]} ok, {counts[WARN]} warn, "
                   f"{counts[FAIL]} fail, {counts[INFO]} info){' [strict]' if report['strict'] else ''}"
                   f" -> exit {report['exit_code']}"]
