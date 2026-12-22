@@ -19,6 +19,8 @@ except Exception:
 
 from dana.paths import DANA_WORKSPACE, PROJECT_ROOT
 
-__version__ = "0.1.0"
+# The one place the version lives: pyproject.toml reads it (setuptools dynamic
+# attr), `tolercad doctor` prints it. Flip to "1.3.0" at the final release.
+__version__ = "1.3.0-rc1"
 
 __all__ = ["PROJECT_ROOT", "DANA_WORKSPACE", "__version__"]

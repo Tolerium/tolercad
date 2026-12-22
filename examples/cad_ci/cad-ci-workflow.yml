@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Pull the TolerCAD image
         run: docker pull "$IMAGE"
@@ -57,9 +57,9 @@ jobs:
       # pulling it. Remove the pull step above, uncomment these two steps, and
       # set IMAGE: tolercad:ci in env.
       # - name: Set up Docker Buildx
-      #   uses: docker/setup-buildx-action@v3
+      #   uses: docker/setup-buildx-action@v4
       # - name: Build the TolerCAD image (official source, cached, not pushed)
-      #   uses: docker/build-push-action@v6
+      #   uses: docker/build-push-action@v7
       #   with:
       #     context: https://github.com/Tolerium/tolercad.git#${{ env.TOLERCAD_REF }}
       #     platforms: linux/amd64
@@ -123,7 +123,7 @@ jobs:
 
       - name: Upload manifests and artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tolercad-cad-ci
           path: out/

@@ -131,6 +131,23 @@ def test_headless_extra_and_console_script() -> None:
     assert project["scripts"]["tolercad"] == "dana.cli:main"
 
 
+def test_version_has_one_source_that_doctor_and_the_wheel_share() -> None:
+    import ast
+
+    import dana
+
+    data = _pyproject()
+    assert "version" not in data["project"] and data["project"]["dynamic"] == ["version"]
+    assert data["tool"]["setuptools"]["dynamic"]["version"] == {"attr": "dana.__version__"}
+    tree = ast.parse(_text(REPO_ROOT / "dana" / "__init__.py"))
+    literal = next(node.value.value for node in tree.body if isinstance(node, ast.Assign)
+                   and [t.id for t in node.targets if isinstance(t, ast.Name)] == ["__version__"]
+                   and isinstance(node.value, ast.Constant))  # setuptools reads it without importing dana
+    assert literal == dana.__version__
+    # a valid PEP 440 version: 1.3.0-rc1 -> 1.3.0rc1, 1.3.0 -> 1.3.0
+    assert re.fullmatch(r"\d+\.\d+\.\d+(-?rc\d+)?", dana.__version__), dana.__version__
+
+
 # --- Dockerfile ----------------------------------------------------------------
 
 
@@ -189,6 +206,30 @@ def test_workflow_logs_the_built_image_size() -> None:
 def test_dockerfile_never_copies_the_whole_context() -> None:
     copies = re.findall(r"^COPY\s+(?!--from)(\S+)", _text(DOCKERFILE), re.M)
     assert copies == ["examples/"], copies
+
+
+# The first major of each action that runs natively on Node 24 (`runs.using:
+# node24`, checked against each action.yml). Older majors run on Node 20,
+# which GitHub deprecated on its runners (2025-09-19 changelog).
+_NODE24_MIN_MAJOR = {
+    "actions/checkout": 5, "actions/setup-python": 6, "actions/setup-node": 5, "actions/configure-pages": 6,
+    "actions/upload-pages-artifact": 5,  # composite: v5 is the first that calls upload-artifact@v7
+    "actions/deploy-pages": 5, "actions/upload-artifact": 6,
+    "docker/setup-buildx-action": 4, "docker/build-push-action": 7, "docker/login-action": 4,
+    "softprops/action-gh-release": 3,
+}
+
+
+def test_every_action_pin_runs_on_node24() -> None:
+    files = sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml"))
+    files.append(REPO_ROOT / "examples" / "cad_ci" / "cad-ci-workflow.yml")
+    seen = []
+    for path in files:  # commented-out template steps count too: users uncomment them
+        for repo, major in re.findall(r"uses:\s*([\w.-]+/[\w.-]+)@v(\d+)", _text(path)):
+            assert repo in _NODE24_MIN_MAJOR, f"{path.name}: {repo} is not audited for its Node runtime"
+            assert int(major) >= _NODE24_MIN_MAJOR[repo], f"{path.name}: {repo}@v{major} runs on Node 20"
+            seen.append(repo)
+    assert {"actions/checkout", "docker/build-push-action", "actions/upload-artifact"} <= set(seen)
 
 
 @pytest.mark.parametrize("path", [DOCKERFILE, DOCKERIGNORE, WORKFLOW,

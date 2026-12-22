@@ -2,7 +2,8 @@
 
 [project]
 name = "dana"
-version = "0.1.0"
+# Read from dana/__init__.py's __version__ (see [tool.setuptools.dynamic]).
+dynamic = ["version"]
 description = "TolerCAD: Local-first B-rep mechanical CAD and FDM manufacturing engine — plans, builds and verifies parts in FreeCAD from chat"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,6 +37,11 @@ tolercad = "dana.cli:main"
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+# A literal, read statically (no import). "1.3.0-rc1" is stored as the
+# PEP 440 normal form 1.3.0rc1 in the wheel's metadata.
+version = { attr = "dana.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["dana*"]

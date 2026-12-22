@@ -155,7 +155,8 @@ class FakeVariants:
     on the overrides, and returns the status the test asks for."""
 
     def __init__(self, statuses: dict[str, str] | None = None, crash: str | None = None) -> None:
-        self.statuses, self.crash, self.calls = statuses or {}, crash, []
+        self.statuses, self.crash = statuses or {}, crash
+        self.calls: list[Any] = []
 
     def __call__(self, entry: dict[str, Any], index: int, vdir: Path, out: Path, overrides: dict[str, float],
                  step_src: Path | None, payload: Any, process: str, *args: Any) -> dict[str, Any]:
@@ -351,7 +352,7 @@ def test_cad_ci_workflow_template_is_valid_and_runs_batch_in_docker() -> None:
     assert by_name["Pull the TolerCAD image"]["run"] == 'docker pull "$IMAGE"'
     assert not any(s.get("uses", "").startswith("docker/build-push-action") for s in steps)  # build is opt-in
     text = (EXAMPLES / "cad-ci-workflow.yml").read_text(encoding="utf-8")
-    assert "#   uses: docker/build-push-action@v6" in text
+    assert "#   uses: docker/build-push-action@v7" in text
     assert "#     context: https://github.com/Tolerium/tolercad.git#${{ env.TOLERCAD_REF }}" in text
     runs = "\n".join(s.get("run", "") for s in steps)
     assert "batch --session cad/plate_session.json --variants cad/variants.csv" in runs
