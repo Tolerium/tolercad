@@ -50,6 +50,17 @@ jobs:
           cache-from: type=gha,scope=tolercad-headless
           cache-to: type=gha,scope=tolercad-headless,mode=max
 
+      - name: Image size (uncompressed) and largest layers / paths
+        run: |
+          docker images tolercad:ci
+          size=$(docker image inspect -f '{{.Size}}' tolercad:ci)
+          human=$(awk -v s="$size" 'BEGIN { printf "%.2f GB", s / 1e9 }')
+          echo "tolercad:ci image size: $human ($size bytes)"
+          echo "**tolercad:ci image size:** $human ($size bytes, uncompressed)" >> "$GITHUB_STEP_SUMMARY"
+          docker history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' tolercad:ci | cut -c1-150
+          docker run --rm --entrypoint sh tolercad:ci -c \
+            'du -xsh /opt/conda /opt/conda/lib /opt/conda/share /usr 2>/dev/null; du -xs /opt/conda/lib/* 2>/dev/null | sort -rn | head -15'
+
       - name: Default command is `tolercad doctor`
         run: docker run --rm tolercad:ci
 
@@ -181,20 +192,24 @@ jobs:
           print("diff: identical part exit 0; CNC regressions", regress["dfm"]["regressions"], "exit 1")
           PY
 
-      - name: tolercad render (blueprint + DFM pins) on the dfm parts twice; SVGs must be byte-identical
+      - name: tolercad render (TechDraw HLR + DFM pins) as two non-root uids; SVGs must be byte-identical
+        # TechDraw.projectEx must work under the same non-root constraints as
+        # Part: run 1 as the runner's uid, run 2 as 4242 (no /etc/passwd entry
+        # in the image), and the two dark CNC sheets must still match byte for byte.
         run: |
-          mkdir -p render
-          render_run() {  # render_run <label> <part> <process> [extra args...]; records the exit code
-            local label=$1 part=$2 process=$3; shift 3
+          mkdir -p render && chmod 1777 render
+          test "$(id -u)" -ne 0
+          render_run() {  # render_run <label> <uid:gid> <part> <process> [extra args...]; records the exit code
+            local label=$1 user=$2 part=$3 process=$4; shift 4
             set +e
-            docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/dfm:/in:ro" -v "$PWD/render:/out" tolercad:ci \
+            docker run --rm --user "$user" -v "$PWD/dfm:/in:ro" -v "$PWD/render:/out" tolercad:ci \
               render "/in/steps/$part.step" --out "/out/$label.svg" --process "$process" "$@"
             echo "$label $?" >> render/exit_codes.txt
             set -e
           }
-          render_run cnc_run1 cnc_unmachinable cnc_3axis_aluminum
-          render_run cnc_run2 cnc_unmachinable cnc_3axis_aluminum
-          render_run lpbf_light lpbf_sealed_overhang metal_lpbf_316l --theme light --fail-on-dfm
+          render_run cnc_run1 "$(id -u):$(id -g)" cnc_unmachinable cnc_3axis_aluminum
+          render_run cnc_run2 4242:4242 cnc_unmachinable cnc_3axis_aluminum
+          render_run lpbf_light 4242:4242 lpbf_sealed_overhang metal_lpbf_316l --theme light --fail-on-dfm
           cat render/exit_codes.txt
           sha256sum render/*.svg
           cmp render/cnc_run1.svg render/cnc_run2.svg

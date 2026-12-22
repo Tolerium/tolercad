@@ -162,6 +162,28 @@ def test_dockerfile_uses_only_official_sources() -> None:
         assert banned not in code, f"unexpected download/source: {banned!r}"
 
 
+def test_dockerfile_trims_build_only_trees_in_the_same_layer() -> None:
+    code = "\n".join(line for line in _text(DOCKERFILE).splitlines() if not line.lstrip().startswith("#"))
+    conda = next(block for block in code.split("\nRUN ") if "micromamba create" in block)
+    # deleting in a later layer would not shrink the image: every trim lives in the conda RUN
+    for trim in ("micromamba clean -a -y", 'rm -rf "${MAMBA_ROOT_PREFIX}"', "/opt/conda/include",
+                 "/opt/conda/share/doc", "-name '*.a' -type f -delete"):
+        assert trim in conda, trim
+    assert "--mount=type=bind,from=micromamba" in conda  # the installer itself never ships
+    assert "TOLERCAD_TECHDRAW_IMPORT_OK" in conda and "import Part, TechDraw" in conda
+    assert not re.search(r"rm -rf[^\n]*\.so", code), "shared libraries must never be deleted"
+    assert re.search(r"apt-get install -y --no-install-recommends", code)
+    assert "rm -rf /var/lib/apt/lists/*" in code and "--no-cache-dir" in code
+
+
+def test_workflow_logs_the_built_image_size() -> None:
+    steps = [s.get("name", "") for s in _workflow()["jobs"]["docker-headless"]["steps"]]
+    assert steps.index(next(n for n in steps if n.startswith("Image size"))) == 3  # right after the build
+    run = _step("Image size")["run"]
+    assert "docker images tolercad:ci" in run and "docker image inspect -f '{{.Size}}' tolercad:ci" in run
+    assert '"$GITHUB_STEP_SUMMARY"' in run and "docker history" in run
+
+
 def test_dockerfile_never_copies_the_whole_context() -> None:
     copies = re.findall(r"^COPY\s+(?!--from)(\S+)", _text(DOCKERFILE), re.M)
     assert copies == ["examples/"], copies
@@ -254,11 +276,13 @@ def test_workflow_smoke_tests_render_twice_for_byte_identical_svgs() -> None:
     render_i = next(i for i, n in enumerate(steps) if n.startswith("tolercad render"))
     assert render_i > next(i for i, n in enumerate(steps) if n.startswith("tolercad dfm"))  # reuses dfm/steps
     run = _step("tolercad render")["run"]
-    assert '--user "$(id -u):$(id -g)"' in run and '-v "$PWD/dfm:/in:ro"' in run
-    assert "render_run cnc_run1 cnc_unmachinable cnc_3axis_aluminum" in run
-    assert "render_run cnc_run2 cnc_unmachinable cnc_3axis_aluminum" in run
+    assert '--user "$user"' in run and '-v "$PWD/dfm:/in:ro"' in run and 'test "$(id -u)" -ne 0' in run
+    # TechDraw.projectEx is proven as two non-root uids (one with no passwd entry), byte-identical
+    assert 'render_run cnc_run1 "$(id -u):$(id -g)" cnc_unmachinable cnc_3axis_aluminum' in run
+    assert "render_run cnc_run2 4242:4242 cnc_unmachinable cnc_3axis_aluminum" in run
     assert "cmp render/cnc_run1.svg render/cnc_run2.svg" in run
-    assert "--theme light --fail-on-dfm" in run
+    assert ("render_run lpbf_light 4242:4242 lpbf_sealed_overhang metal_lpbf_316l --theme light --fail-on-dfm"
+            in run)
     assert 'codes == {"cnc_run1": "0", "cnc_run2": "0", "lpbf_light": "1"}' in run
     assert "render/" in _step("Upload outputs")["with"]["path"]
 

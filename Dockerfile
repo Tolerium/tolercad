@@ -52,12 +52,23 @@ RUN apt-get update \
 
 # FreeCAD 1.1 + the compiled scientific stack from conda-forge, in one env
 # whose Python is the one TolerCAD runs on (freecadcmd shares it).
-COPY --from=micromamba /bin/micromamba /usr/local/bin/micromamba
-RUN micromamba create -y -p /opt/conda --override-channels -c conda-forge \
+# micromamba is bind-mounted for this one step (the runtime never calls it).
+# Trimmed in the same layer, so the bytes never ship: the package cache, and
+# build-time-only trees no runtime code reads (C/C++ headers, static `.a`
+# libraries, docs / man pages, CPython's own test suite). No shared library
+# is touched, and the last line proves Part + TechDraw still import headless.
+RUN --mount=type=bind,from=micromamba,source=/bin/micromamba,target=/usr/local/bin/micromamba \
+    micromamba create -y -p /opt/conda --override-channels -c conda-forge \
       "python=${PYTHON_VERSION}" "freecad=${FREECAD_VERSION}" \
       pip numpy scipy shapely lxml pillow \
  && micromamba clean -a -y \
- && freecadcmd --version
+ && rm -rf "${MAMBA_ROOT_PREFIX}" \
+ && rm -rf /opt/conda/include /opt/conda/share/doc /opt/conda/share/man \
+           /opt/conda/share/info /opt/conda/share/gtk-doc /opt/conda/lib/python*/test \
+ && find /opt/conda -name '*.a' -type f -delete \
+ && freecadcmd --version \
+ && freecadcmd -c "import Part, TechDraw; print('TOLERCAD_TECHDRAW_' + 'IMPORT_OK')" 2>&1 \
+      | grep TOLERCAD_TECHDRAW_IMPORT_OK
 
 # TolerCAD from this checkout. The build context is bind-mounted for this one
 # step (never copied into a layer), so only the installed wheel ships.
