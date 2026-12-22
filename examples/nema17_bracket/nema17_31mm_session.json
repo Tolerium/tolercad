@@ -1,0 +1,325 @@
+{
+  "call_log": [
+    {
+      "arguments": {
+        "geometry": [
+          {
+            "end": [
+              19.0,
+              -22.0
+            ],
+            "start": [
+              -19.0,
+              -22.0
+            ],
+            "type": "line"
+          },
+          {
+            "end": [
+              22.0,
+              19.0
+            ],
+            "start": [
+              22.0,
+              -19.0
+            ],
+            "type": "line"
+          },
+          {
+            "end": [
+              -19.0,
+              22.0
+            ],
+            "start": [
+              19.0,
+              22.0
+            ],
+            "type": "line"
+          },
+          {
+            "end": [
+              -22.0,
+              -19.0
+            ],
+            "start": [
+              -22.0,
+              19.0
+            ],
+            "type": "line"
+          },
+          {
+            "center": [
+              19.0,
+              -19.0
+            ],
+            "end_angle": 0.0,
+            "radius": 3.0,
+            "start_angle": -90.0,
+            "type": "arc"
+          },
+          {
+            "center": [
+              19.0,
+              19.0
+            ],
+            "end_angle": 90.0,
+            "radius": 3.0,
+            "start_angle": 0.0,
+            "type": "arc"
+          },
+          {
+            "center": [
+              -19.0,
+              19.0
+            ],
+            "end_angle": 180.0,
+            "radius": 3.0,
+            "start_angle": 90.0,
+            "type": "arc"
+          },
+          {
+            "center": [
+              -19.0,
+              -19.0
+            ],
+            "end_angle": 270.0,
+            "radius": 3.0,
+            "start_angle": 180.0,
+            "type": "arc"
+          }
+        ],
+        "name": "Outline",
+        "plane": "XY"
+      },
+      "baseline": {},
+      "error": null,
+      "ok": true,
+      "result": {
+        "bounding_box": [
+          -22.0,
+          -22.0,
+          0.0,
+          22.0,
+          22.0,
+          0.0
+        ],
+        "dimensions": {
+          "geometry": [
+            {
+              "index": 0,
+              "type": "line"
+            },
+            {
+              "index": 1,
+              "type": "line"
+            },
+            {
+              "index": 2,
+              "type": "line"
+            },
+            {
+              "index": 3,
+              "type": "line"
+            },
+            {
+              "index": 4,
+              "type": "arc"
+            },
+            {
+              "index": 5,
+              "type": "arc"
+            },
+            {
+              "index": 6,
+              "type": "arc"
+            },
+            {
+              "index": 7,
+              "type": "arc"
+            }
+          ],
+          "plane": "XY"
+        },
+        "gui_shown": false,
+        "name": "Outline",
+        "ok": true,
+        "sketch_dof": 36,
+        "sketch_fully_constrained": false,
+        "type": "Sketcher::SketchObject",
+        "warning": "sketch is not fully constrained (DoF=36); the result follows its raw, unlocked coordinates"
+      },
+      "timestamp": 0.0,
+      "tool_id": "create_freecad_sketch"
+    },
+    {
+      "arguments": {
+        "length": 5.0,
+        "sketch_name": "Outline"
+      },
+      "baseline": {},
+      "error": null,
+      "ok": true,
+      "result": {
+        "active_body": "Pad",
+        "body": "Body",
+        "bounding_box": [
+          -22.0,
+          -22.0,
+          0.0,
+          22.0,
+          22.0,
+          5.0
+        ],
+        "dimensions": {
+          "length": 5.0,
+          "reversed_direction": false,
+          "symmetric_to_plane": false
+        },
+        "gui_shown": false,
+        "name": "Pad",
+        "ok": true,
+        "sketch_dof": 36,
+        "sketch_fully_constrained": false,
+        "type": "PartDesign::Pad",
+        "warning": "sketch is not fully constrained (DoF=36); the result follows its raw, unlocked coordinates"
+      },
+      "timestamp": 0.0,
+      "tool_id": "create_freecad_pad"
+    },
+    {
+      "arguments": {
+        "extent": 5.0,
+        "face": "top",
+        "name": "PilotBore",
+        "object_name": "Pad",
+        "operation": "cut",
+        "radius": 11.25,
+        "shape": "circle",
+        "u": 0.0,
+        "v": 0.0
+      },
+      "baseline": {},
+      "error": null,
+      "ok": true,
+      "result": {
+        "active_body": "PilotBore",
+        "bounding_box": [
+          -22.0,
+          -22.0,
+          0.0,
+          22.0,
+          22.0,
+          5.0
+        ],
+        "dimensions": {
+          "extent": 5.0,
+          "face": "top",
+          "operation": "cut",
+          "shape": "circle",
+          "u": 0.0,
+          "v": 0.0
+        },
+        "geometry": {
+          "height": 5.0,
+          "length": 44.0,
+          "solids": 1,
+          "volume": 7653.332568311749,
+          "width": 44.0
+        },
+        "gui_shown": false,
+        "name": "PilotBore",
+        "ok": true,
+        "operation": "cut",
+        "type": "Part::Cut"
+      },
+      "timestamp": 0.0,
+      "tool_id": "create_freecad_feature_on_face"
+    },
+    {
+      "arguments": {
+        "extent": 5.0,
+        "face": "top",
+        "name": "Nema17Plate",
+        "object_name": "PilotBore",
+        "operation": "cut",
+        "positions": [
+          [
+            -15.5,
+            -15.5
+          ],
+          [
+            15.5,
+            -15.5
+          ],
+          [
+            15.5,
+            15.5
+          ],
+          [
+            -15.5,
+            15.5
+          ]
+        ],
+        "radius": 1.7,
+        "shape": "circle"
+      },
+      "baseline": {},
+      "error": null,
+      "ok": true,
+      "result": {
+        "active_body": "Nema17Plate",
+        "bounding_box": [
+          -22.0,
+          -22.0,
+          0.0,
+          22.0,
+          22.0,
+          5.0
+        ],
+        "dimensions": {
+          "extent": 5.0,
+          "face": "top",
+          "operation": "cut",
+          "positions": [
+            [
+              -15.5,
+              -15.5
+            ],
+            [
+              15.5,
+              -15.5
+            ],
+            [
+              15.5,
+              15.5
+            ],
+            [
+              -15.5,
+              15.5
+            ]
+          ],
+          "shape": "circle",
+          "u": -15.5,
+          "v": -15.5
+        },
+        "geometry": {
+          "height": 5.0,
+          "length": 44.0,
+          "solids": 1,
+          "volume": 7471.748512934258,
+          "width": 44.0
+        },
+        "gui_shown": false,
+        "name": "Nema17Plate",
+        "ok": true,
+        "operation": "cut",
+        "type": "Part::Cut"
+      },
+      "timestamp": 0.0,
+      "tool_id": "create_freecad_feature_on_face"
+    }
+  ],
+  "description": "Stock NEMA-17 faceplate: 44 x 44 x 5 mm, R3 corners, D22.50 pilot bore and four D3.40 M3 clearance holes on the standard 31.00 mm square (built on FreeCAD 1.1)",
+  "format": "tolercad-call-log",
+  "version": 1
+}
