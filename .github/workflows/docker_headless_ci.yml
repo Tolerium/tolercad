@@ -55,11 +55,13 @@ jobs:
           docker images tolercad:ci
           size=$(docker image inspect -f '{{.Size}}' tolercad:ci)
           human=$(awk -v s="$size" 'BEGIN { printf "%.2f GB", s / 1e9 }')
-          echo "tolercad:ci image size: $human ($size bytes)"
+          echo "::notice title=tolercad:ci image size::$human ($size bytes, uncompressed)"
           echo "**tolercad:ci image size:** $human ($size bytes, uncompressed)" >> "$GITHUB_STEP_SUMMARY"
           docker history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' tolercad:ci | cut -c1-150
           docker run --rm --entrypoint sh tolercad:ci -c \
-            'du -xsh /opt/conda /opt/conda/lib /opt/conda/share /usr 2>/dev/null; du -xs /opt/conda/lib/* 2>/dev/null | sort -rn | head -15'
+            'du -xsh /opt/conda /opt/conda/lib /opt/conda/share /usr 2>/dev/null; du -xs /opt/conda/lib/* 2>/dev/null | sort -rn | head -15' \
+            | tee du.txt
+          echo "::notice title=Largest paths (du)::$(head -4 du.txt | tr '\t\n' ' ;')"
 
       - name: Default command is `tolercad doctor`
         run: docker run --rm tolercad:ci
