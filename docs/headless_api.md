@@ -41,7 +41,7 @@ docker run --rm -v "$PWD/parts:/in:ro" -v "$PWD/out:/out" --entrypoint python to
 
 The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (explicit; native Linux also auto-selects the real engine whenever `freecadcmd` is found, and `DANA_CAD_ENGINE=mock` forces the trimesh mock), and `DANA_WORKSPACE=/workspace`, so runtime folders (`agent_workspace/`, `exports/`, `freecad_output/`) are created in a writable `/workspace` rather than next to the installed package. `/workspace` and `/out` accept any `--user`; a host uid with no `/etc/passwd` entry in the image (which would crash FreeCAD 1.1) is handled with the bundled `libnss-wrapper`. On Windows PowerShell, use `-v "${PWD}/out:/out"` and drop `--user`.
 
-**CI:** `.github/workflows/docker_headless_ci.yml` builds the image on GitHub's Linux runners. As a non-root `--user` it runs `doctor --strict`, the single-part pipeline, `tolercad dfm` (CNC and metal LPBF, with `--gcode` refused), `tolercad diff` (a part against itself, then a CNC DFM regression that must exit 1) and a `tolercad batch --render` of `examples/cad_ci` run twice; the two runs' manifests must be byte-identical.
+**CI:** `.github/workflows/docker_headless_ci.yml` builds the image on GitHub's Linux runners. As a non-root `--user` it runs `doctor --strict`, the single-part pipeline, `tolercad dfm` (CNC and metal LPBF, with `--gcode` refused), `tolercad diff` (a part against itself, then a CNC DFM regression that must exit 1), `tolercad render` (a blueprint with DFM pins rendered twice, and the two SVGs must be byte-identical) and a `tolercad batch --render` of `examples/cad_ci` run twice; the two runs' manifests must be byte-identical.
 
 **Published image:** for a pushed `v*` tag only, and only after all of those checks pass, it publishes `ghcr.io/tolerium/tolercad:<tag>`, plus `latest` for tags that are not prereleases. For example: `docker pull ghcr.io/tolerium/tolercad:v1.3.0`.
 
@@ -49,7 +49,7 @@ The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (explicit; native Li
 
 ## 2. Headless CLI
 
-> **Packaging note:** `pyproject.toml` ships one console entrypoint, `tolercad` (`dana.cli:main`, also `python -m dana`), with the `doctor`, `dfm`, `batch` and `diff` subcommands. Invoke the scripts below directly with `.venv\Scripts\python.exe` (Windows) or `python` (Linux/macOS).
+> **Packaging note:** `pyproject.toml` ships one console entrypoint, `tolercad` (`dana.cli:main`, also `python -m dana`), with the `doctor`, `dfm`, `batch`, `diff` and `render` subcommands. Invoke the scripts below directly with `.venv\Scripts\python.exe` (Windows) or `python` (Linux/macOS).
 
 ### CNC & Metal LPBF DFM Pre-flight (`tolercad dfm`)
 
@@ -134,6 +134,32 @@ Both parts are read once each on real FreeCAD 1.1 B-rep (`brep_facts`), with 0 L
   - `1`: a DFM regression under `--fail-on-regression`.
   - `2`: invalid input, an unreadable STEP, FreeCADCmd not found (there is no mock fallback), or `--fail-on-regression` without `--process`.
 - **Python API:** `dana.plugins.manufacturing.step_diff.diff_steps(old, new, process=None, tol_mm=0.01, axis="+z", fail_on_regression=False)` returns the JSON report and raises `StepDiffError` for exit-2 cases. `format_markdown(report)` and `format_text(report)` render it.
+
+### SVG Engineering Previews (`tolercad render`)
+
+```powershell
+tolercad render part.step --out part.svg                                   # dark 2x2 blueprint sheet
+tolercad render part.step --out part.svg --process cnc_3axis_aluminum      # + numbered DFM pins and legend
+tolercad render part.step --out part.svg --theme light --views front       # one orthographic view
+tolercad render part.step --out part.svg --style shaded --process metal_lpbf_316l --axis -z
+tolercad render part.step --out part.svg --process cnc_3axis_aluminum --fail-on-dfm   # exit 1 on DFM fail
+```
+
+One FreeCADCmd run reads the exact B-rep and writes a vector SVG. It uses 0 LLM calls and no network, Qt GUI, Xvfb, OpenGL or GPU, and works on Windows and in the Docker image as a non-root uid.
+- **`--style blueprint`** (default): hidden-line removal by `TechDraw.projectEx`. Visible edges are solid, hidden edges are faint dashed lines, and tangent (smooth) edges are thin.
+  - `--views quad` (default) lays out Top / Isometric / Front / Right as a third-angle 2x2 sheet. Front, Top and Right share one scale; the isometric view has its own. `--views front|top|right|iso` gives a single view.
+  - The title block shows the part name, X x Y x Z mm, volume, solid / shell / face counts, the DFM status, and a scale bar.
+- **`--style shaded`**: the flat-shaded isometric preview that `tolercad batch --render` writes (`--views iso` only).
+- **`--theme dark|light`**: dark is charcoal with orange labels (default); light is white with dark ink.
+- **DFM pins (`--process`):** `evaluate_facts` runs once. Up to 3 locations per failing or warning check become numbered red (fail) or amber (warn) pins at their true 3D positions, projected into every view. A legend lists each check with its pin numbers, measured value, count and method (`exact_brep` / `sampled_screen`). A check with no location is listed as `[-]`.
+- **Frame:** the part is turned so `--axis` is +Z, the same as `tolercad dfm`. Front looks from -Y, Top from +Z, Right from +X, and Isometric from (+X, -Y, +Z).
+- **Determinism:** the output has no timestamps, no machine paths (only the file's base name) and fixed number formatting, so the same STEP gives a byte-identical SVG.
+- **Exit codes:**
+  - `0`: the SVG was written, even when the part fails DFM.
+  - `1`: a DFM `fail` under `--fail-on-dfm`.
+  - `2`: invalid options, an unreadable or missing STEP, FreeCADCmd not found (there is no mock fallback), or `--fail-on-dfm` without `--process`.
+- **Python API:** `dana.plugins.manufacturing.step_render.render_step_svg(step_path, out_path=None, *, style="blueprint", views=None, process=None, theme="dark", axis="+z", fail_on_dfm=False)` returns `{svg, path, style, views, theme, engine, dfm, llm_calls, exit_code}` and raises `StepRenderError` for exit-2 cases.
+- **FreeCAD 1.1 notes:** the old `Drawing` module (`Drawing.projectToSVG`) does not exist in FreeCAD 1.1. `TechDraw.projectEx` runs headless in `FreeCADCmd` without loading `FreeCADGui`, but it picks its own in-plane axes. TolerCAD therefore rotates a copy of the part so each view's right / up / toward-viewer axes become X / Y / Z, then projects along +Z.
 
 ### Print Readiness & Plate Packing (`scripts/print_readiness.py`)
 

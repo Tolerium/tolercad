@@ -249,6 +249,20 @@ def test_workflow_smoke_tests_diff_on_the_dfm_fixtures() -> None:
     assert "diff/" in _step("Upload outputs")["with"]["path"]
 
 
+def test_workflow_smoke_tests_render_twice_for_byte_identical_svgs() -> None:
+    steps = [s.get("name", "") for s in _workflow()["jobs"]["docker-headless"]["steps"]]
+    render_i = next(i for i, n in enumerate(steps) if n.startswith("tolercad render"))
+    assert render_i > next(i for i, n in enumerate(steps) if n.startswith("tolercad dfm"))  # reuses dfm/steps
+    run = _step("tolercad render")["run"]
+    assert '--user "$(id -u):$(id -g)"' in run and '-v "$PWD/dfm:/in:ro"' in run
+    assert "render_run cnc_run1 cnc_unmachinable cnc_3axis_aluminum" in run
+    assert "render_run cnc_run2 cnc_unmachinable cnc_3axis_aluminum" in run
+    assert "cmp render/cnc_run1.svg render/cnc_run2.svg" in run
+    assert "--theme light --fail-on-dfm" in run
+    assert 'codes == {"cnc_run1": "0", "cnc_run2": "0", "lpbf_light": "1"}' in run
+    assert "render/" in _step("Upload outputs")["with"]["path"]
+
+
 def test_workflow_smoke_tests_batch_twice_for_byte_identical_manifests() -> None:
     run = _step("tolercad batch")["run"]
     assert '--user "$(id -u):$(id -g)"' in run and '-v "$PWD/batch:/out"' in run

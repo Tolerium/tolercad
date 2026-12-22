@@ -3,8 +3,9 @@
 # zero-LLM capability inside the container as a non-root --user: the
 # single-part pipeline (FreeCAD 1.1 B-rep -> STEP -> readiness -> .3MF ->
 # machine-gated G-code), `tolercad dfm` (CNC + metal LPBF, G-code refused),
-# `tolercad diff` (identical part, then a CNC DFM regression that exits 1) and
-# `tolercad batch --render` (examples/cad_ci, byte-identical manifests across runs).
+# `tolercad diff` (identical part, then a CNC DFM regression that exits 1),
+# `tolercad render` (TechDraw HLR blueprint with DFM pins, byte-identical SVGs)
+# and `tolercad batch --render` (examples/cad_ci, byte-identical manifests).
 #
 # Nothing is pushed, except by the `publish` job, which runs only for a pushed
 # `v*` tag after every smoke check passed, and alone holds `packages: write`.
@@ -28,7 +29,7 @@ concurrency:
 
 jobs:
   docker-headless:
-    name: Build image, doctor --strict, pipeline, dfm, diff, batch
+    name: Build image, doctor --strict, pipeline, dfm, diff, render, batch
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -180,6 +181,36 @@ jobs:
           print("diff: identical part exit 0; CNC regressions", regress["dfm"]["regressions"], "exit 1")
           PY
 
+      - name: tolercad render (blueprint + DFM pins) on the dfm parts twice; SVGs must be byte-identical
+        run: |
+          mkdir -p render
+          render_run() {  # render_run <label> <part> <process> [extra args...]; records the exit code
+            local label=$1 part=$2 process=$3; shift 3
+            set +e
+            docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/dfm:/in:ro" -v "$PWD/render:/out" tolercad:ci \
+              render "/in/steps/$part.step" --out "/out/$label.svg" --process "$process" "$@"
+            echo "$label $?" >> render/exit_codes.txt
+            set -e
+          }
+          render_run cnc_run1 cnc_unmachinable cnc_3axis_aluminum
+          render_run cnc_run2 cnc_unmachinable cnc_3axis_aluminum
+          render_run lpbf_light lpbf_sealed_overhang metal_lpbf_316l --theme light --fail-on-dfm
+          cat render/exit_codes.txt
+          sha256sum render/*.svg
+          cmp render/cnc_run1.svg render/cnc_run2.svg
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          codes = dict(line.split() for line in Path("render/exit_codes.txt").read_text().splitlines())
+          assert codes == {"cnc_run1": "0", "cnc_run2": "0", "lpbf_light": "1"}, codes
+          for name in ("cnc_run1", "lpbf_light"):
+              text = Path(f"render/{name}.svg").read_text(encoding="utf-8")
+              ET.fromstring(text)  # well-formed XML
+              assert "/in/" not in text and "/out/" not in text, "SVG must not embed container paths"
+              assert "FAIL" in text and "exact_brep" in text, name
+          print("render: CNC quad blueprint byte-identical across two runs; LPBF --fail-on-dfm exit 1")
+          PY
+
       - name: tolercad batch --render (examples/cad_ci) twice; manifests must be byte-identical
         run: |
           mkdir -p batch
@@ -229,6 +260,7 @@ jobs:
             out/
             dfm/
             diff/
+            render/
             batch/
           if-no-files-found: ignore
 

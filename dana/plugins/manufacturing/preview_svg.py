@@ -20,13 +20,37 @@ from xml.sax.saxutils import escape
 
 WIDTH, HEIGHT, MARGIN = 480, 360, 18
 CAPTION_PX = 22
+LEGEND_ROW_PX = 16
 _EYE = (1.0, -1.0, 1.0)  # looking from front-right-top (+X, -Y, +Z)
 _LIGHT = (0.35, -0.6, 1.0)
-_BASE_RGB = (70, 120, 180)
 _SHADES = 48  # quantized shade levels, so neighbouring triangles share one <path>
 _MIN_AREA_PX2 = 0.01
 _SPLIT_PX = 8.0  # partly hidden triangles are split until no edge is longer than this on screen
 _MAX_SPLITS = 12
+
+# Shared by the shaded preview and the blueprint sheet (``step_render``).
+# "light" is the shaded preview's original palette: `batch --render` output is
+# unchanged by the theme support.
+THEMES: dict[str, dict[str, Any]] = {
+    "light": {
+        "background": "#ffffff", "panel": "#ffffff", "frame": "#d0d7de", "ink": "#1f2328", "hidden": "#8c959f",
+        "smooth": "#57606a", "label": "#bc4c00", "muted": "#57606a", "caption": "#333333",
+        "shade_rgb": (70, 120, 180), "fail": "#cf222e", "warn": "#bf8700", "pin_text": "#ffffff",
+    },
+    "dark": {
+        "background": "#1b1d21", "panel": "#22252a", "frame": "#3a3f47", "ink": "#e6e8eb", "hidden": "#6e7681",
+        "smooth": "#9aa3ad", "label": "#ff8a3d", "muted": "#9aa3ad", "caption": "#d7dce2",
+        "shade_rgb": (240, 140, 70), "fail": "#ff5c5c", "warn": "#ffb020", "pin_text": "#1b1d21",
+    },
+}
+FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+
+
+def theme(name: str) -> dict[str, Any]:
+    try:
+        return THEMES[name]
+    except KeyError:
+        raise ValueError(f"theme must be one of {', '.join(THEMES)}, not {name!r}") from None
 
 
 def _unit(v: Any) -> Any:
@@ -36,9 +60,27 @@ def _unit(v: Any) -> Any:
     return v / np.linalg.norm(v)
 
 
+def iso_basis() -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...]]:
+    """(right, up, toward the viewer) of the isometric view from +X, -Y, +Z."""
+    import numpy as np
+
+    eye = _unit(_EYE)
+    right = _unit(np.cross([0.0, 0.0, 1.0], eye))
+    up = np.cross(eye, right)
+    return tuple(float(c) for c in right), tuple(float(c) for c in up), tuple(float(c) for c in eye)
+
+
 def _fmt(value: float) -> str:
     text = f"{value:.1f}"
     return "0" if text in ("-0.0", "0.0") else text.removesuffix(".0")
+
+
+def pin_svg(x: float, y: float, number: int, status: str, palette: dict[str, Any]) -> str:
+    """A numbered DFM callout pin: a filled circle with a white ring."""
+    color = palette["fail"] if status == "fail" else palette["warn"]
+    return (f'<g><circle cx="{_fmt(x)}" cy="{_fmt(y)}" r="8" fill="{color}" stroke="{palette["background"]}" '
+            f'stroke-width="1.5"/><text x="{_fmt(x)}" y="{_fmt(y + 3.5)}" font-family="{FONT}" font-size="10" '
+            f'font-weight="bold" fill="{palette["pin_text"]}" text-anchor="middle">{number}</text></g>')
 
 
 def _visible_samples(all_tri: Any, tri: Any, unit_n: Any, eye: Any) -> Any:
@@ -110,28 +152,35 @@ def _resolve_occlusion(all_tri: Any, tri: Any, unit_n: Any, eye: Any,
     return np.concatenate(out_t), np.concatenate(out_n), np.concatenate(out_l)
 
 
-def render_svg(facts: dict[str, Any], title: str) -> str:
+def render_svg(facts: dict[str, Any], title: str, *, theme_name: str = "light",
+               pins: list[dict[str, Any]] | None = None, legend: list[str] | None = None) -> str:
     """The SVG document for ``facts['mesh']``, captioned with ``title`` and
-    the part's bounding-box size."""
+    the part's bounding-box size. ``pins`` (``{"at", "number", "status"}``,
+    analysis-frame mm) are drawn as numbered callouts, and ``legend`` lines
+    are added under the caption."""
     import numpy as np
 
+    palette = theme(theme_name)
+    legend = list(legend or [])
+    height = HEIGHT + LEGEND_ROW_PX * len(legend) + (6 if legend else 0)
     mesh = facts.get("mesh") or {}
     verts = np.asarray(mesh.get("vertices") or [], dtype=float).reshape(-1, 3)
     tris = np.asarray(mesh.get("triangles") or [], dtype=int).reshape(-1, 3)
     size = (facts.get("summary") or {}).get("size_mm") or []
     caption = title + (" - " + " x ".join(f"{float(s):g}" for s in size) + " mm" if size else "") + ", isometric"
     head = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" '
-        f'viewBox="0 0 {WIDTH} {HEIGHT}">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height}" '
+        f'viewBox="0 0 {WIDTH} {height}">',
         f"<title>{escape(caption)}</title>",
-        f'<rect width="{WIDTH}" height="{HEIGHT}" fill="#ffffff"/>',
+        f'<rect width="{WIDTH}" height="{height}" fill="{palette["background"]}"/>',
     ]
     tail = [
-        f'<text x="{WIDTH // 2}" y="{HEIGHT - 7}" font-family="sans-serif" font-size="12" fill="#333333" '
+        f'<text x="{WIDTH // 2}" y="{HEIGHT - 7}" font-family="sans-serif" font-size="12" fill="{palette["caption"]}" '
         f'text-anchor="middle">{escape(caption)}</text>',
-        "</svg>",
-        "",
     ]
+    tail += [f'<text x="{MARGIN}" y="{HEIGHT + 8 + LEGEND_ROW_PX * i}" font-family="{FONT}" font-size="11" '
+             f'fill="{palette["caption"]}">{escape(line)}</text>' for i, line in enumerate(legend)]
+    tail += ["</svg>", ""]
     if len(tris) == 0:
         return "\n".join(head + [f'<text x="{WIDTH // 2}" y="{HEIGHT // 2}" font-family="sans-serif" font-size="12" '
                                  'text-anchor="middle">no mesh</text>'] + tail)
@@ -142,9 +191,7 @@ def render_svg(facts: dict[str, Any], title: str) -> str:
         normals = -normals
     lengths = np.linalg.norm(normals, axis=1)
     keep = lengths > 1e-12
-    eye = _unit(_EYE)
-    right = _unit(np.cross([0.0, 0.0, 1.0], eye))
-    up = np.cross(eye, right)
+    right, up, eye = (np.asarray(v) for v in iso_basis())
     unit_n = np.zeros_like(normals)
     unit_n[keep] = normals[keep] / lengths[keep, None]
     visible = keep & (unit_n @ eye > 1e-9)
@@ -177,7 +224,7 @@ def render_svg(facts: dict[str, Any], title: str) -> str:
 
     def flush() -> None:
         if parts:
-            r, g, b = (int(round(c * current / (_SHADES - 1))) for c in _BASE_RGB)
+            r, g, b = (int(round(c * current / (_SHADES - 1))) for c in palette["shade_rgb"])
             color = f"#{min(r, 255):02x}{min(g, 255):02x}{min(b, 255):02x}"
             body.append(f'<path fill="{color}" stroke="{color}" d="{"".join(parts)}"/>')
 
@@ -190,6 +237,10 @@ def render_svg(facts: dict[str, Any], title: str) -> str:
         parts.append("M{} {}L{} {}L{} {}Z".format(*(_fmt(v) for pair in zip(px[k], py[k], strict=True) for v in pair)))
     flush()
     body.append("</g>")
+    for pin in pins or []:
+        at = np.asarray(pin["at"], dtype=float)
+        body.append(pin_svg(float(at @ right) * scale + ox, float(-(at @ up)) * scale + oy, int(pin["number"]),
+                            str(pin["status"]), palette))
     return "\n".join(head + body + tail)
 
 
@@ -199,4 +250,4 @@ def write_svg(facts: dict[str, Any], path: str | Path, title: str) -> Path:
     return target
 
 
-__all__ = ("render_svg", "write_svg")
+__all__ = ("FONT", "THEMES", "iso_basis", "pin_svg", "render_svg", "theme", "write_svg")

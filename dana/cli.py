@@ -10,6 +10,8 @@ Subcommands:
              ``dana.plugins.manufacturing.batch``).
     diff     Exact B-rep geometry, hole and DFM regression diff of two STEP
              parts (see ``dana.plugins.manufacturing.step_diff``).
+    render   Deterministic SVG blueprint / shaded preview of a STEP part with
+             optional DFM pins (see ``dana.plugins.manufacturing.step_render``).
 """
 
 from __future__ import annotations
@@ -101,6 +103,26 @@ def _build_parser() -> argparse.ArgumentParser:
                       help="exit 1 when a DFM check regresses (needs --process)")
     diff.add_argument("--axis", default="+z", help="tool axis / build direction turned to +Z: +z (default), "
                       "-z, +x, -x, +y, -y")
+
+    render = sub.add_parser(
+        "render",
+        help="deterministic SVG blueprint or shaded preview of a STEP part, with optional DFM pins",
+        description="Headless FreeCAD 1.1 B-rep render (TechDraw hidden-line removal, no GUI or OpenGL): 0 LLM "
+        "calls, byte-reproducible. Exit 0 when the SVG is written (also for a part that fails DFM), 1 with "
+        "--fail-on-dfm and a failing DFM status, 2 on invalid input, an unreadable STEP or missing FreeCAD.",
+    )
+    render.add_argument("path", help="the .step / .stp part to render")
+    render.add_argument("--out", required=True, help="the .svg file to write")
+    render.add_argument("--style", choices=("blueprint", "shaded"), default="blueprint",
+                        help="blueprint (default: visible + dashed hidden edges) or shaded (isometric)")
+    render.add_argument("--views", choices=("quad", "iso", "front", "top", "right"),
+                        help="quad (default for blueprint: Top/Front/Right + Isometric) or one view")
+    render.add_argument("--process", help="pin DFM warnings / failures: cnc_3axis_aluminum or metal_lpbf_316l")
+    render.add_argument("--theme", choices=("dark", "light"), default="dark", help="dark (default) or light")
+    render.add_argument("--axis", default="+z", help="tool axis / build direction turned to +Z: +z (default), "
+                        "-z, +x, -x, +y, -y")
+    render.add_argument("--fail-on-dfm", action="store_true", help="exit 1 when the DFM status is fail "
+                        "(needs --process)")
     return parser
 
 
@@ -198,6 +220,23 @@ def _run_diff(args: argparse.Namespace) -> int:
     return int(report["exit_code"])
 
 
+def _run_render(args: argparse.Namespace) -> int:
+    from dana.plugins.manufacturing import step_render
+
+    try:
+        result = step_render.render_step_svg(args.path, args.out, style=args.style, views=args.views,
+                                             process=args.process, theme=args.theme, axis=args.axis,
+                                             fail_on_dfm=args.fail_on_dfm)
+    except step_render.StepRenderError as exc:
+        print(f"tolercad render: error: {exc}", file=sys.stderr)
+        return step_render.EXIT_INPUT
+    dfm = result["dfm"]
+    note = (f"; DFM {dfm['process']}: {dfm['status'].upper()}, {len(dfm['pins'])} pin(s)" if dfm else "")
+    print(f"wrote {result['path']} ({result['style']} {result['views']}, {result['theme']}{note}) "
+          f"-> exit {result['exit_code']}")
+    return int(result["exit_code"])
+
+
 def _join_axis(argv: list[str]) -> list[str]:
     """``--axis -z`` as ``--axis=-z``: argparse would read ``-z`` as an option."""
     out: list[str] = []
@@ -227,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_batch(args)
     if args.command == "diff":
         return _run_diff(args)
+    if args.command == "render":
+        return _run_render(args)
     return 2  # unreachable: argparse rejects unknown subcommands
 
 
