@@ -1,4 +1,6 @@
-# Release pipeline. Triggers on tag push matching v*.*.* (e.g. v0.1.0).
+# Release pipeline. Triggers on tag push matching v*.*.* (e.g. v0.1.0). A
+# hyphenated tag (e.g. v1.3.0-rc1) is published as a pre-release and is never
+# marked Latest.
 #
 # Publishes:
 #   - dana-engine-<tag>.tar.gz         — dana/ package tree (+ scripts/) excluding
@@ -140,7 +142,10 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: TolerCAD ${{ steps.meta.outputs.tag }}
           draft: false
-          prerelease: false
+          # A hyphenated tag (v1.3.0-rc1) is a release candidate: publish it as
+          # a pre-release and never make it the repository's Latest release.
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |

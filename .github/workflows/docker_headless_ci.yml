@@ -274,6 +274,15 @@ jobs:
           print("batch manifests: 3 variants passed twice, every artifact hash matches, manifests byte-identical")
           PY
 
+      - name: tolercad batch on examples/nema17_bracket (stock 31 mm NEMA-17, CNC DFM --strict)
+        run: |
+          mkdir -p nema17
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/nema17:/out" tolercad:ci \
+            batch --session /opt/tolercad/examples/nema17_bracket/nema17_31mm_session.json \
+                  --variants /opt/tolercad/examples/nema17_bracket/variants.csv \
+                  --process cnc_3axis_aluminum --strict --out /out/cnc --json > nema17/cnc.json
+          python3 -c "import json; m = json.load(open('nema17/cnc.json')); s = m['summary']; assert m['exit_code'] == 0 and s == {'total': 2, 'passed': 2, 'warned': 0, 'failed': 0, 'errored': 0}, s; print('NEMA-17 31 mm: 5 mm + 8 mm pass CNC DFM --strict', [v['size_mm'] for v in m['variants']])"
+
       - name: Upload outputs
         if: always()
         uses: actions/upload-artifact@v7
@@ -287,6 +296,7 @@ jobs:
             diff/
             render/
             batch/
+            nema17/
           if-no-files-found: ignore
 
   publish:

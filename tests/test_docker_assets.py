@@ -330,6 +330,16 @@ def test_workflow_smoke_tests_render_twice_for_byte_identical_svgs() -> None:
     assert "render/" in _step("Upload outputs")["with"]["path"]
 
 
+def test_workflow_smoke_tests_the_nema17_faceplate_for_cnc() -> None:
+    run = _step("tolercad batch on examples/nema17_bracket")["run"]
+    assert '--user "$(id -u):$(id -g)"' in run
+    assert "/opt/tolercad/examples/nema17_bracket/nema17_31mm_session.json" in run
+    assert "/opt/tolercad/examples/nema17_bracket/variants.csv" in run
+    assert "--process cnc_3axis_aluminum --strict" in run
+    assert "'total': 2, 'passed': 2, 'warned': 0, 'failed': 0, 'errored': 0" in run
+    assert "nema17/" in _step("Upload outputs")["with"]["path"]
+
+
 def test_workflow_smoke_tests_batch_twice_for_byte_identical_manifests() -> None:
     run = _step("tolercad batch")["run"]
     assert '--user "$(id -u):$(id -g)"' in run and '-v "$PWD/batch:/out"' in run
