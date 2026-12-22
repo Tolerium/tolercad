@@ -253,7 +253,8 @@ def test_workflow_smoke_tests_batch_twice_for_byte_identical_manifests() -> None
     run = _step("tolercad batch")["run"]
     assert '--user "$(id -u):$(id -g)"' in run and '-v "$PWD/batch:/out"' in run
     assert "/opt/tolercad/examples/cad_ci/plate_session.json" in run
-    assert "/opt/tolercad/examples/cad_ci/variants.csv" in run and "--pack" in run
+    assert "/opt/tolercad/examples/cad_ci/variants.csv" in run and "--pack --render" in run
+    assert '{"step", "stl", "3mf", "svg"}' in run  # the SVG previews are hashed and byte-identical too
     assert "for run in run1 run2" in run and 'test "$code" -eq 0' in run
     assert 'test -s "batch/$run/manifest.json" && test -s "batch/$run/manifest.md"' in run
     assert "cmp batch/run1/manifest.json batch/run2/manifest.json" in run

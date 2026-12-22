@@ -6,9 +6,17 @@
 #   1. rebuilds cad/plate_session.json once per row of cad/variants.csv
 #      (STEP + STL + .3mf per variant, FFF print-readiness check), and
 #   2. runs the B-rep CNC DFM check on every STEP file under cad/step/.
+# `--render` adds an isometric SVG preview per variant (variants/<id>/<id>.svg),
+# hashed in manifest.json and linked from manifest.md's Preview column.
 # Each batch writes manifest.json (SHA-256 of every artifact) and manifest.md;
-# both manifests go to the job summary and every output is uploaded as a build
-# artifact. 0 LLM calls, no network inside the container, no API keys.
+# both manifests go to the job summary and every output, previews included, is
+# uploaded as a build artifact (the job summary cannot display local SVGs, so
+# open them from the artifact). 0 LLM calls, no network inside the container,
+# no API keys.
+#
+# Optional (commented out below): `tolercad diff` of every STEP file the PR
+# modifies against the PR's base commit, as a geometry / DFM regression
+# summary in Markdown.
 #
 # Exit codes of `tolercad batch`: 0 pass, 1 a variant failed DFM / errored (or
 # warned with --strict), 2 bad input or config. The job fails on anything but 0,
@@ -64,25 +72,47 @@ jobs:
       - name: tolercad doctor --strict
         run: docker run --rm "$IMAGE" doctor --strict
 
-      - name: Parametric variants (FFF readiness + .3mf plates)
+      - name: Parametric variants (FFF readiness + .3mf plates + SVG previews)
         id: variants
         run: |
           mkdir -p out
           set +e
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo "$IMAGE" \
             batch --session cad/plate_session.json --variants cad/variants.csv \
-                  --process fff --printer prusa_mk4s --material pla --pack \
+                  --process fff --printer prusa_mk4s --material pla --pack --render \
                   --out out/variants
           echo "code=$?" >> "$GITHUB_OUTPUT"
 
-      - name: CNC DFM on committed STEP files
+      - name: CNC DFM on committed STEP files (+ SVG previews)
         id: cnc
         if: hashFiles('cad/step/**') != ''
         run: |
           set +e
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo "$IMAGE" \
-            batch --step-dir cad/step --process cnc_3axis_aluminum --out out/cnc
+            batch --step-dir cad/step --process cnc_3axis_aluminum --render --out out/cnc
           echo "code=$?" >> "$GITHUB_OUTPUT"
+
+      # Optional: geometry + CNC DFM regression summary for every STEP file this
+      # PR modifies, against the PR's base commit. Needs the base commit in the
+      # checkout: add `with: {fetch-depth: 0}` to the Checkout step. The step
+      # fails when any part regresses a DFM check (--fail-on-regression, exit 1)
+      # or cannot be read (exit 2); drop --fail-on-regression to only report.
+      # - name: tolercad diff against the PR base (geometry / DFM regressions)
+      #   if: github.event_name == 'pull_request'
+      #   run: |
+      #     mkdir -p out/diff
+      #     base="${{ github.event.pull_request.base.sha }}"
+      #     status=0
+      #     while read -r f; do
+      #       old="out/diff/base/$f"
+      #       mkdir -p "$(dirname "$old")" && git show "$base:$f" > "$old"
+      #       docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo "$IMAGE" \
+      #         diff "$old" "$f" --process cnc_3axis_aluminum --fail-on-regression --format markdown \
+      #         >> out/diff/summary.md || status=1
+      #       echo >> out/diff/summary.md
+      #     done < <(git diff --name-only --diff-filter=M "$base" HEAD -- 'cad/step/*.step' 'cad/step/*.stp')
+      #     if [ -f out/diff/summary.md ]; then cat out/diff/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+      #     exit "$status"
 
       - name: Publish manifests to the job summary
         if: always()

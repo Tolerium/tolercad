@@ -41,7 +41,7 @@ docker run --rm -v "$PWD/parts:/in:ro" -v "$PWD/out:/out" --entrypoint python to
 
 The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (explicit; native Linux also auto-selects the real engine whenever `freecadcmd` is found, and `DANA_CAD_ENGINE=mock` forces the trimesh mock), and `DANA_WORKSPACE=/workspace`, so runtime folders (`agent_workspace/`, `exports/`, `freecad_output/`) are created in a writable `/workspace` rather than next to the installed package. `/workspace` and `/out` accept any `--user`; a host uid with no `/etc/passwd` entry in the image (which would crash FreeCAD 1.1) is handled with the bundled `libnss-wrapper`. On Windows PowerShell, use `-v "${PWD}/out:/out"` and drop `--user`.
 
-**CI:** `.github/workflows/docker_headless_ci.yml` builds the image on GitHub's Linux runners. As a non-root `--user` it runs `doctor --strict`, the single-part pipeline, `tolercad dfm` (CNC and metal LPBF, with `--gcode` refused), `tolercad diff` (a part against itself, then a CNC DFM regression that must exit 1) and a `tolercad batch` of `examples/cad_ci` run twice; the two runs' manifests must be byte-identical.
+**CI:** `.github/workflows/docker_headless_ci.yml` builds the image on GitHub's Linux runners. As a non-root `--user` it runs `doctor --strict`, the single-part pipeline, `tolercad dfm` (CNC and metal LPBF, with `--gcode` refused), `tolercad diff` (a part against itself, then a CNC DFM regression that must exit 1) and a `tolercad batch --render` of `examples/cad_ci` run twice; the two runs' manifests must be byte-identical.
 
 **Published image:** for a pushed `v*` tag only, and only after all of those checks pass, it publishes `ghcr.io/tolerium/tolercad:<tag>`, plus `latest` for tags that are not prereleases. For example: `docker pull ghcr.io/tolerium/tolercad:v1.3.0`.
 
@@ -79,7 +79,7 @@ The Python API is `dana.plugins.manufacturing.process_dfm.analyze_step(path, pro
 
 ```powershell
 # rebuild a saved parametric session once per variant row (real FreeCAD 1.1, 0 LLM calls)
-tolercad batch --session session.json --variants variants.csv --out out --pack
+tolercad batch --session session.json --variants variants.csv --out out --pack --render
 tolercad batch --session session.json --variants variants.json --out out --process cnc_3axis_aluminum --strict
 tolercad batch --session session.json --variants variants.csv --out out --printer prusa_mk4s_hf --gcode --i-confirm-machine-match
 # DFM-check every STEP file under a folder (recursive), or listed files
@@ -97,6 +97,7 @@ tolercad batch --step a.step --step b.stp --process cnc_3axis_aluminum --out out
   - CNC / metal: STEP plus `dfm_report.json`, checked by the Slice 2A B-rep profile (`evaluate_facts`).
   - Bounding box and volume come from the exported STEP's exact B-rep.
   - Output goes to `--out/variants/<variant_id>/`.
+- **Previews (`--render`, any process):** one isometric SVG per variant, `variants/<id>/<id>.svg`. It is drawn from the same FreeCAD tessellation the B-rep checks read: back faces are culled, hidden triangles are found by ray tests and painted first, and there is a fixed light. It is listed with its SHA-256 in `artifacts[]` (`kind: "svg"`) and linked from a Preview column in `manifest.md`. It has no timestamps or random ids, so identical inputs give byte-identical SVGs. It is a picture for review, not a drawing: no hidden lines, no dimensions.
 - **Isolation:** a variant that fails to rebuild, export or analyse is recorded as `error` and the batch continues.
 - **`manifest.json`** (`schema_version: 1`):
   - top level: `tool`, `llm_calls: 0`, `engine` (FreeCADCmd version), `process`, `printer` / `material` / `layer_height_mm` (FFF), `inputs[]` (SHA-256 of the session, variant table or STEP inputs), `parameters` (editable ids, labels, base values), `summary` (`total`, `passed`, `warned`, `failed`, `errored`), `gcode` policy, `exit_code`;
@@ -108,7 +109,7 @@ tolercad batch --step a.step --step b.stp --process cnc_3axis_aluminum --out out
   - `1`: a variant failed or errored, warned with `--strict`, or `--gcode` was requested for CNC / metal. That request is refused, with STEP + DFM report only.
   - `2`: invalid input or configuration, or FreeCADCmd not found. Nothing is built.
 - **Python API:** `dana.plugins.manufacturing.batch.run_batch(out_dir, session=..., variants=..., process="fff", ...)` or `run_batch(out_dir, step_dir=..., process="cnc_3axis_aluminum")` returns `BatchResult(manifest, exit_code, ...)`. It raises `BatchInputError` for exit-2 cases.
-- **GitHub Actions:** see [`examples/cad_ci/`](../examples/cad_ci/README.md) for a copy-paste "CAD CI" workflow that runs both modes in the TolerCAD Docker image on every PR, publishes `manifest.md` to the job summary, and uploads all outputs.
+- **GitHub Actions:** see [`examples/cad_ci/`](../examples/cad_ci/README.md) for a copy-paste "CAD CI" workflow. On every PR it runs both modes with `--render` in the TolerCAD Docker image, publishes `manifest.md` to the job summary and uploads all outputs. It also has a commented-out step that runs `tolercad diff --format markdown` on each modified STEP file against the PR base.
 
 ### STEP Geometry & DFM Regression Diff (`tolercad diff`)
 

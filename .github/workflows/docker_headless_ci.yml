@@ -4,7 +4,7 @@
 # single-part pipeline (FreeCAD 1.1 B-rep -> STEP -> readiness -> .3MF ->
 # machine-gated G-code), `tolercad dfm` (CNC + metal LPBF, G-code refused),
 # `tolercad diff` (identical part, then a CNC DFM regression that exits 1) and
-# `tolercad batch` (examples/cad_ci, byte-identical manifests across runs).
+# `tolercad batch --render` (examples/cad_ci, byte-identical manifests across runs).
 #
 # Nothing is pushed, except by the `publish` job, which runs only for a pushed
 # `v*` tag after every smoke check passed, and alone holds `packages: write`.
@@ -180,7 +180,7 @@ jobs:
           print("diff: identical part exit 0; CNC regressions", regress["dfm"]["regressions"], "exit 1")
           PY
 
-      - name: tolercad batch (examples/cad_ci) twice; manifests must be byte-identical
+      - name: tolercad batch --render (examples/cad_ci) twice; manifests must be byte-identical
         run: |
           mkdir -p batch
           for run in run1 run2; do
@@ -188,7 +188,7 @@ jobs:
             docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/batch:/out" tolercad:ci \
               batch --session /opt/tolercad/examples/cad_ci/plate_session.json \
                     --variants /opt/tolercad/examples/cad_ci/variants.csv \
-                    --pack --out "/out/$run" --json > "batch/$run.json"
+                    --pack --render --out "/out/$run" --json > "batch/$run.json"
             code=$?
             set -e
             test "$code" -eq 0 || { echo "::error::tolercad batch ($run) exited $code"; cat "batch/$run.json"; exit 1; }
@@ -211,7 +211,7 @@ jobs:
               sizes = {tuple(v["size_mm"]) for v in m["variants"]}
               assert sizes == {(60.0, 40.0, 4.0), (80.0, 50.0, 5.0), (120.0, 70.0, 6.0)}, sizes
               for v in m["variants"]:
-                  assert {a["kind"] for a in v["artifacts"]} == {"step", "stl", "3mf"}, v["artifacts"]
+                  assert {a["kind"] for a in v["artifacts"]} == {"step", "stl", "3mf", "svg"}, v["artifacts"]
                   for a in v["artifacts"]:
                       data = (out / a["path"]).read_bytes()
                       assert hashlib.sha256(data).hexdigest() == a["sha256"] and len(data) == a["bytes"], a["path"]

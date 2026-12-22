@@ -398,6 +398,7 @@ def run_batch(
     confirm_machine_match: bool = False,
     strict: bool = False,
     axis: str = "+z",
+    render: bool = False,
 ) -> BatchResult:
     """Run a batch and write its outputs and manifests under ``out_dir``.
     Raises ``BatchInputError`` (exit 2) before building anything when the
@@ -492,7 +493,7 @@ def run_batch(
                 try:
                     facts = _run_variant(entry, index, vdir, out, overrides, step_src, payload, process,
                                          printer_profile, material_profile, layer_height_mm, pack, gcode,
-                                         strict, axis)
+                                         strict, axis, render)
                     engine_version = engine_version or facts.get("freecad_version")
                 except Exception as exc:  # noqa: BLE001 - one variant's failure never stops the batch
                     entry["status"] = ERROR
@@ -518,7 +519,7 @@ def run_batch(
         "engine": {"name": "FreeCADCmd", "version": engine_version, "geometry": "exact_brep"},
         "process": process,
         "process_name": "FFF 3D printing" if process == FFF else process_dfm.get_process(process).display_name,
-        "options": {"strict": strict, "pack": pack, "gcode_requested": gcode,
+        "options": {"strict": strict, "pack": pack, "render": render, "gcode_requested": gcode,
                     "confirm_machine_match": confirm_machine_match, "axis": axis,
                     "reproducible_timestamp": _epoch_stamp()},
         "gcode": _gcode_policy(process, gcode, gcode_refusal),
@@ -548,7 +549,7 @@ def _kind(path: Path) -> str:
     if name.endswith("dfm_report.json"):
         return "dfm_report"
     return {".step": "step", ".stp": "step", ".stl": "stl", ".3mf": "3mf", ".gcode": "gcode",
-            ".json": "json"}.get(path.suffix.lower(), "file")
+            ".json": "json", ".svg": "svg"}.get(path.suffix.lower(), "file")
 
 
 def _gcode_policy(process: str, requested: bool, refusal: dict[str, Any] | None) -> dict[str, Any]:
@@ -565,7 +566,7 @@ def _gcode_policy(process: str, requested: bool, refusal: dict[str, Any] | None)
 def _run_variant(
     entry: dict[str, Any], index: int, vdir: Path, out: Path, overrides: dict[str, float], step_src: Path | None,
     payload: list[dict[str, Any]], process: str, printer: Any, material: Any, layer_height_mm: float,
-    pack: bool, gcode: bool, strict: bool, axis: str,
+    pack: bool, gcode: bool, strict: bool, axis: str, render: bool = False,
 ) -> dict[str, Any]:
     from dana.plugins.freecad.brep_facts import extract_brep_facts
     from dana.plugins.manufacturing import process_dfm
@@ -580,6 +581,10 @@ def _run_variant(
         normalize_step_header(step_path)
     facts = extract_brep_facts(step_path, axis=axis)
     entry.update(_brep_summary(facts))
+    if render:
+        from dana.plugins.manufacturing.preview_svg import write_svg
+
+        write_svg(facts, vdir / f"{variant_id}.svg", variant_id)
     if process != FFF:
         report = process_dfm.evaluate_facts(facts, process, strict=strict)
         report_path = vdir / "dfm_report.json"
@@ -702,9 +707,14 @@ def format_markdown(manifest: dict[str, Any]) -> str:
         f"passed, {s['warned']} warned, {s['failed']} failed, {s['errored']} errored -> exit {manifest['exit_code']}"
         + (" (strict)" if manifest["options"]["strict"] else ""),
         "",
-        "| Variant | Parameters | Size X x Y x Z (mm) | Volume (mm³) | Status | Key warnings / failures | Artifacts (SHA-256) |",
-        "|---|---|---|---|---|---|---|",
     ]
+    render = bool(manifest["options"].get("render"))
+    if render:
+        lines += ["| Variant | Preview | Parameters | Size X x Y x Z (mm) | Volume (mm³) | Status | "
+                  "Key warnings / failures | Artifacts (SHA-256) |", "|---|---|---|---|---|---|---|---|"]
+    else:
+        lines += ["| Variant | Parameters | Size X x Y x Z (mm) | Volume (mm³) | Status | Key warnings / failures | "
+                  "Artifacts (SHA-256) |", "|---|---|---|---|---|---|---|"]
     for v in manifest["variants"]:
         params = ", ".join(f"`{k}`={_num(val)}" for k, val in v["parameters"].items()) or "-"
         size = " x ".join(_num(x) for x in v["size_mm"]) if v.get("size_mm") else "-"
@@ -713,7 +723,9 @@ def format_markdown(manifest: dict[str, Any]) -> str:
             sl = v["slicer"]
             extra = f" ({_num(sl['print_time_min'])} min, {_num(sl['filament_g'])} g, {sl['estimate_source']})"
         arts = "<br>".join(f"`{a['path']}` `{a['sha256'][:12]}`" for a in v["artifacts"]) or "-"
-        lines.append(f"| `{v['variant_id']}` | {params} | {size} | {_num(v.get('volume_mm3'))} | "
+        svg = next((a["path"] for a in v["artifacts"] if a["kind"] == "svg"), None)
+        preview = (f" [{Path(svg).name}]({svg}) |" if svg else " - |") if render else ""
+        lines.append(f"| `{v['variant_id']}` |{preview} {params} | {size} | {_num(v.get('volume_mm3'))} | "
                      f"{_BADGE.get(v['status'], v['status'])}{extra} | {_findings(v)} | {arts} |")
     g = manifest["gcode"]
     if process != FFF:

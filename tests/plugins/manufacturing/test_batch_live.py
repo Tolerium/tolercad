@@ -100,7 +100,7 @@ def test_two_part_cnc_step_dir_batch_via_cli(tmp_path: Path, cnc_steps: Path,
                                              capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "cnc"
     code = cli.main(["batch", "--step-dir", str(cnc_steps), "--process", "cnc_3axis_aluminum", "--out", str(out),
-                     "--json"])
+                     "--render", "--json"])
     m = json.loads(capsys.readouterr().out)
     assert code == 1 and m["exit_code"] == 1
     assert m["summary"] == {"total": 2, "passed": 1, "warned": 0, "failed": 1, "errored": 0}
@@ -111,7 +111,13 @@ def test_two_part_cnc_step_dir_batch_via_cli(tmp_path: Path, cnc_steps: Path,
     assert all(i["method"] in ("exact_brep", "sampled_screen") for i in bad["dfm"]["issues"])
     report = json.loads((out / "variants" / "housing_bad" / "dfm_report.json").read_text(encoding="utf-8"))
     assert report["status"] == "fail" and report["gcode_allowed"] is False and "path" not in report["engine"]
-    assert _check_hashes(out, m) == 4 and not list(out.rglob("*.gcode"))
+    assert _check_hashes(out, m) == 6 and not list(out.rglob("*.gcode"))
+    # --render: one isometric SVG per part, from the real B-rep tessellation, linked from manifest.md
+    md = (out / "manifest.md").read_text(encoding="utf-8")
+    for vid in ("bracket_ok", "housing_bad"):
+        svg = (out / "variants" / vid / f"{vid}.svg").read_text(encoding="utf-8")
+        assert svg.startswith("<svg ") and svg.count("<path ") >= 3 and f"<title>{vid} - " in svg
+        assert f"[{vid}.svg](variants/{vid}/{vid}.svg)" in md
     assert (out / "variants" / "bracket_ok" / "bracket_ok.step").read_bytes() == (cnc_steps / "bracket_ok.step").read_bytes()
 
     code = cli.main(["batch", "--step", str(cnc_steps / "bracket_ok.step"), "--process", "cnc_3axis_aluminum",

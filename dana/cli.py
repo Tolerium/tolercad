@@ -73,6 +73,8 @@ def _build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--layer-height", type=float, default=0.2, help="FFF layer height in mm (default 0.2)")
     batch.add_argument("--axis", default="+z", help="CNC tool axis / LPBF build direction (default +z)")
     batch.add_argument("--pack", action="store_true", help="FFF: also write a .3mf build plate per variant")
+    batch.add_argument("--render", action="store_true",
+                       help="also write a deterministic isometric SVG preview per variant, linked from manifest.md")
     batch.add_argument("--gcode", action="store_true",
                        help="FFF: also slice machine-gated G-code (needs --i-confirm-machine-match); "
                        "always refused for CNC / metal")
@@ -160,7 +162,7 @@ def _run_batch(args: argparse.Namespace) -> int:
             args.out, session=args.session, variants=args.variants, step_dir=args.step_dir, steps=args.step,
             process=args.process, printer=args.printer, material=args.material, layer_height_mm=args.layer_height,
             pack=args.pack, gcode=args.gcode, confirm_machine_match=args.confirm_machine_match, strict=args.strict,
-            axis=args.axis,
+            axis=args.axis, render=args.render,
         )
     except batch.BatchInputError as exc:
         if args.json:

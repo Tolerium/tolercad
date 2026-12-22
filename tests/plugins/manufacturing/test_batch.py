@@ -355,7 +355,19 @@ def test_cad_ci_workflow_template_is_valid_and_runs_batch_in_docker() -> None:
     assert "#     context: https://github.com/Tolerium/tolercad.git#${{ env.TOLERCAD_REF }}" in text
     runs = "\n".join(s.get("run", "") for s in steps)
     assert "batch --session cad/plate_session.json --variants cad/variants.csv" in runs
-    assert "batch --step-dir cad/step --process cnc_3axis_aluminum" in runs
+    assert "--process fff --printer prusa_mk4s --material pla --pack --render" in runs
+    assert "batch --step-dir cad/step --process cnc_3axis_aluminum --render" in runs
+    # the optional PR diff step is commented out, and complete
+    assert not any("diff" in s["name"] for s in steps)
+    for line in ("#   if: github.event_name == 'pull_request'",
+                 '#     base="${{ github.event.pull_request.base.sha }}"',
+                 '#       mkdir -p "$(dirname "$old")" && git show "$base:$f" > "$old"',
+                 '#         diff "$old" "$f" --process cnc_3axis_aluminum --fail-on-regression --format markdown \\',
+                 "#     done < <(git diff --name-only --diff-filter=M \"$base\" HEAD -- 'cad/step/*.step' "
+                 "'cad/step/*.stp')",
+                 '#     if [ -f out/diff/summary.md ]; then cat out/diff/summary.md >> "$GITHUB_STEP_SUMMARY"; fi',
+                 "fetch-depth: 0"):
+        assert line in text, line
     assert "GITHUB_STEP_SUMMARY" in runs and "--gcode" not in runs
     upload = by_name["Upload manifests and artifacts"]
     assert upload["uses"].startswith("actions/upload-artifact@") and upload["if"] == "always()"
