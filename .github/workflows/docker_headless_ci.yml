@@ -2,7 +2,8 @@
 # layer caching), gate on `tolercad doctor --strict`, then prove every
 # zero-LLM capability inside the container as a non-root --user: the
 # single-part pipeline (FreeCAD 1.1 B-rep -> STEP -> readiness -> .3MF ->
-# machine-gated G-code), `tolercad dfm` (CNC + metal LPBF, G-code refused) and
+# machine-gated G-code), `tolercad dfm` (CNC + metal LPBF, G-code refused),
+# `tolercad diff` (identical part, then a CNC DFM regression that exits 1) and
 # `tolercad batch` (examples/cad_ci, byte-identical manifests across runs).
 #
 # Nothing is pushed, except by the `publish` job, which runs only for a pushed
@@ -27,7 +28,7 @@ concurrency:
 
 jobs:
   docker-headless:
-    name: Build image, doctor --strict, pipeline, dfm, batch
+    name: Build image, doctor --strict, pipeline, dfm, diff, batch
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -146,6 +147,39 @@ jobs:
           assert not list(Path("dfm").rglob("*.gcode")), "no G-code may ever be written for CNC / metal"
           PY
 
+      - name: tolercad diff on the dfm parts (identical, then a CNC regression that fails)
+        run: |
+          mkdir -p diff
+          diff_run() {  # diff_run <label> <old> <new> <format> [extra args...]; records the exit code
+            local label=$1 old=$2 new=$3 format=$4 ext=json; shift 4
+            [ "$format" = markdown ] && ext=md
+            set +e
+            docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/dfm:/out:ro" tolercad:ci \
+              diff "/out/steps/$old.step" "/out/steps/$new.step" --format "$format" "$@" > "diff/$label.$ext"
+            echo "$label $?" >> diff/exit_codes.txt
+            set -e
+          }
+          diff_run same cnc_clean cnc_clean json --process cnc_3axis_aluminum --fail-on-regression
+          diff_run regress cnc_clean cnc_unmachinable json --process cnc_3axis_aluminum --fail-on-regression
+          diff_run regress_md cnc_clean cnc_unmachinable markdown --process cnc_3axis_aluminum --fail-on-regression
+          cat diff/exit_codes.txt
+          cat diff/regress_md.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          codes = dict(line.split() for line in Path("diff/exit_codes.txt").read_text().splitlines())
+          assert codes == {"same": "0", "regress": "1", "regress_md": "1"}, codes
+          same = json.loads(Path("diff/same.json").read_text(encoding="utf-8"))
+          assert same["identical"] is True and same["identical_files"] is True and same["regression"] is False
+          assert all(m["delta"] == 0 for m in same["geometry"]["metrics"]), same["geometry"]
+          regress = json.loads(Path("diff/regress.json").read_text(encoding="utf-8"))
+          assert regress["llm_calls"] == 0 and regress["engine"]["version"].startswith("1.1."), regress["engine"]
+          assert {"internal_corners", "thin_walls"} <= set(regress["dfm"]["regressions"]), regress["dfm"]
+          md = Path("diff/regress_md.md").read_text(encoding="utf-8")
+          assert "**REGRESSION**" in md and "/out/" not in md, "markdown must name files, not container paths"
+          print("diff: identical part exit 0; CNC regressions", regress["dfm"]["regressions"], "exit 1")
+          PY
+
       - name: tolercad batch (examples/cad_ci) twice; manifests must be byte-identical
         run: |
           mkdir -p batch
@@ -194,6 +228,7 @@ jobs:
             pipeline.json
             out/
             dfm/
+            diff/
             batch/
           if-no-files-found: ignore
 

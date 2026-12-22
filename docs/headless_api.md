@@ -41,7 +41,7 @@ docker run --rm -v "$PWD/parts:/in:ro" -v "$PWD/out:/out" --entrypoint python to
 
 The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (explicit; native Linux also auto-selects the real engine whenever `freecadcmd` is found, and `DANA_CAD_ENGINE=mock` forces the trimesh mock), and `DANA_WORKSPACE=/workspace`, so runtime folders (`agent_workspace/`, `exports/`, `freecad_output/`) are created in a writable `/workspace` rather than next to the installed package. `/workspace` and `/out` accept any `--user`; a host uid with no `/etc/passwd` entry in the image (which would crash FreeCAD 1.1) is handled with the bundled `libnss-wrapper`. On Windows PowerShell, use `-v "${PWD}/out:/out"` and drop `--user`.
 
-**CI:** `.github/workflows/docker_headless_ci.yml` builds the image on GitHub's Linux runners. As a non-root `--user` it runs `doctor --strict`, the single-part pipeline, `tolercad dfm` (CNC and metal LPBF, with `--gcode` refused) and a `tolercad batch` of `examples/cad_ci` run twice; the two runs' manifests must be byte-identical.
+**CI:** `.github/workflows/docker_headless_ci.yml` builds the image on GitHub's Linux runners. As a non-root `--user` it runs `doctor --strict`, the single-part pipeline, `tolercad dfm` (CNC and metal LPBF, with `--gcode` refused), `tolercad diff` (a part against itself, then a CNC DFM regression that must exit 1) and a `tolercad batch` of `examples/cad_ci` run twice; the two runs' manifests must be byte-identical.
 
 **Published image:** for a pushed `v*` tag only, and only after all of those checks pass, it publishes `ghcr.io/tolerium/tolercad:<tag>`, plus `latest` for tags that are not prereleases. For example: `docker pull ghcr.io/tolerium/tolercad:v1.3.0`.
 
@@ -49,7 +49,7 @@ The image sets `DANA_HEADLESS=true`, `DANA_CAD_ENGINE=real` (explicit; native Li
 
 ## 2. Headless CLI
 
-> **Packaging note:** `pyproject.toml` ships one console entrypoint, `tolercad` (`dana.cli:main`, also `python -m dana`), with the `doctor` and `dfm` subcommands. Invoke the scripts below directly with `.venv\Scripts\python.exe` (Windows) or `python` (Linux/macOS).
+> **Packaging note:** `pyproject.toml` ships one console entrypoint, `tolercad` (`dana.cli:main`, also `python -m dana`), with the `doctor`, `dfm`, `batch` and `diff` subcommands. Invoke the scripts below directly with `.venv\Scripts\python.exe` (Windows) or `python` (Linux/macOS).
 
 ### CNC & Metal LPBF DFM Pre-flight (`tolercad dfm`)
 
@@ -109,6 +109,30 @@ tolercad batch --step a.step --step b.stp --process cnc_3axis_aluminum --out out
   - `2`: invalid input or configuration, or FreeCADCmd not found. Nothing is built.
 - **Python API:** `dana.plugins.manufacturing.batch.run_batch(out_dir, session=..., variants=..., process="fff", ...)` or `run_batch(out_dir, step_dir=..., process="cnc_3axis_aluminum")` returns `BatchResult(manifest, exit_code, ...)`. It raises `BatchInputError` for exit-2 cases.
 - **GitHub Actions:** see [`examples/cad_ci/`](../examples/cad_ci/README.md) for a copy-paste "CAD CI" workflow that runs both modes in the TolerCAD Docker image on every PR, publishes `manifest.md` to the job summary, and uploads all outputs.
+
+### STEP Geometry & DFM Regression Diff (`tolercad diff`)
+
+```powershell
+tolercad diff old.step new.step                                      # geometry + hole deltas, text
+tolercad diff old.step new.step --format markdown >> $env:GITHUB_STEP_SUMMARY
+tolercad diff old.step new.step --process cnc_3axis_aluminum --fail-on-regression --format json
+tolercad diff old.step new.step --process metal_lpbf_316l --axis -z --tol-mm 0.05
+```
+
+Both parts are read once each on real FreeCAD 1.1 B-rep (`brep_facts`), with 0 LLM calls and no network access.
+- **Geometry:** bounding box X / Y / Z, volume, surface area and solid / shell / face / edge counts, each with `old`, `new`, `delta`, `delta_pct` and `changed`, plus the SHA-256 and size of both files. A length counts as changed beyond `--tol-mm` (default 0.01 mm). Area and volume count as changed beyond what the old bounding box gains when each dimension grows by `--tol-mm`. Counts must match exactly.
+- **Holes:** full-360-degree concave cylinders are paired when their axes are parallel and the axis lines lie within `--tol-mm`. Each pair is `unchanged` or `modified` (`diameter`, `depth`, `position` along the axis), and the rest are `added` or `removed`. A hole that moves sideways by more than the tolerance shows as removed plus added, with both positions.
+- **DFM (`--process`):** the `tolercad dfm` checks (`evaluate_facts`) run on both parts, and each check is classified:
+  - `regression`: pass -> warn, pass -> fail, warn -> fail, or a worse measured value on a check that already fails;
+  - `improvement`: fail -> warn / pass, or warn -> pass;
+  - `unchanged`: otherwise.
+- **Frame:** both parts are compared in their own model coordinates, turned so `--axis` is +Z. They are not re-aligned to each other.
+- **Output:** JSON (`schema_version: 1`; `identical`, `identical_files`, `geometry`, `holes`, `dfm`, `regression`, `exit_code`), text, or GitHub Markdown (`--format markdown`). Files are named by base name, and there are no timestamps or machine paths, so the same inputs give byte-identical output.
+- **Exit codes:**
+  - `0`: the diff ran, and no DFM regression was found with `--fail-on-regression`.
+  - `1`: a DFM regression under `--fail-on-regression`.
+  - `2`: invalid input, an unreadable STEP, FreeCADCmd not found (there is no mock fallback), or `--fail-on-regression` without `--process`.
+- **Python API:** `dana.plugins.manufacturing.step_diff.diff_steps(old, new, process=None, tol_mm=0.01, axis="+z", fail_on_regression=False)` returns the JSON report and raises `StepDiffError` for exit-2 cases. `format_markdown(report)` and `format_text(report)` render it.
 
 ### Print Readiness & Plate Packing (`scripts/print_readiness.py`)
 

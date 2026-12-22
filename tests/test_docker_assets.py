@@ -234,6 +234,21 @@ def test_workflow_smoke_tests_dfm_for_both_processes_as_non_root() -> None:
     assert names == ["cnc_clean", "cnc_unmachinable", "lpbf_sealed_overhang", "lpbf_chamfered"]
 
 
+def test_workflow_smoke_tests_diff_on_the_dfm_fixtures() -> None:
+    steps = [s.get("name", "") for s in _workflow()["jobs"]["docker-headless"]["steps"]]
+    diff_i = next(i for i, n in enumerate(steps) if n.startswith("tolercad diff"))
+    assert diff_i > next(i for i, n in enumerate(steps) if n.startswith("tolercad dfm"))  # reuses dfm/steps
+    run = _step("tolercad diff")["run"]
+    assert '--user "$(id -u):$(id -g)"' in run and '-v "$PWD/dfm:/out:ro"' in run
+    assert "diff_run same cnc_clean cnc_clean json --process cnc_3axis_aluminum --fail-on-regression" in run
+    assert ("diff_run regress cnc_clean cnc_unmachinable json --process cnc_3axis_aluminum --fail-on-regression"
+            in run)
+    assert "markdown" in run and 'cat diff/regress_md.md >> "$GITHUB_STEP_SUMMARY"' in run
+    assert 'codes == {"same": "0", "regress": "1", "regress_md": "1"}' in run
+    assert '{"internal_corners", "thin_walls"} <= set(regress["dfm"]["regressions"])' in run
+    assert "diff/" in _step("Upload outputs")["with"]["path"]
+
+
 def test_workflow_smoke_tests_batch_twice_for_byte_identical_manifests() -> None:
     run = _step("tolercad batch")["run"]
     assert '--user "$(id -u):$(id -g)"' in run and '-v "$PWD/batch:/out"' in run

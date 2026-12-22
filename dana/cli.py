@@ -8,6 +8,8 @@ Subcommands:
     batch    Rebuild a parametric session across a variant table, or DFM-check
              a folder of STEP files, writing manifest.json / manifest.md (see
              ``dana.plugins.manufacturing.batch``).
+    diff     Exact B-rep geometry, hole and DFM regression diff of two STEP
+             parts (see ``dana.plugins.manufacturing.step_diff``).
 """
 
 from __future__ import annotations
@@ -78,6 +80,25 @@ def _build_parser() -> argparse.ArgumentParser:
                        help="confirm the FFF printer, nozzle and material match your physical machine")
     batch.add_argument("--strict", action="store_true", help="also exit 1 when any variant warns")
     batch.add_argument("--json", action="store_true", help="print manifest.json instead of the text summary")
+
+    diff = sub.add_parser(
+        "diff",
+        help="exact B-rep geometry, hole and DFM regression diff of two STEP parts",
+        description="Deterministic FreeCAD 1.1 B-rep diff: 0 LLM calls, no network. Exit 0 when the diff ran (and "
+        "no DFM regression with --fail-on-regression), 1 on a DFM regression under --fail-on-regression, 2 on "
+        "invalid input, an unreadable STEP or missing FreeCAD.",
+    )
+    diff.add_argument("old", help="the old .step / .stp part")
+    diff.add_argument("new", help="the new .step / .stp part")
+    diff.add_argument("--process", help="also compare DFM: cnc_3axis_aluminum or metal_lpbf_316l")
+    diff.add_argument("--tol-mm", type=float, default=0.01, help="length / hole-matching tolerance in mm "
+                      "(default 0.01)")
+    diff.add_argument("--format", choices=("text", "markdown", "json"), default="text",
+                      help="text (default), markdown (for $GITHUB_STEP_SUMMARY / PR comments) or json")
+    diff.add_argument("--fail-on-regression", action="store_true",
+                      help="exit 1 when a DFM check regresses (needs --process)")
+    diff.add_argument("--axis", default="+z", help="tool axis / build direction turned to +Z: +z (default), "
+                      "-z, +x, -x, +y, -y")
     return parser
 
 
@@ -153,6 +174,28 @@ def _run_batch(args: argparse.Namespace) -> int:
     return result.exit_code
 
 
+def _run_diff(args: argparse.Namespace) -> int:
+    from dana.plugins.manufacturing import step_diff
+
+    try:
+        report = step_diff.diff_steps(args.old, args.new, process=args.process, tol_mm=args.tol_mm, axis=args.axis,
+                                      fail_on_regression=args.fail_on_regression)
+    except step_diff.StepDiffError as exc:
+        if args.format == "json":
+            print(json.dumps({"schema_version": step_diff.SCHEMA_VERSION, "tool": "tolercad diff", "status": "error",
+                              "exit_code": step_diff.EXIT_INPUT, "llm_calls": 0, "error": str(exc)}, indent=2))
+        else:
+            print(f"tolercad diff: error: {exc}", file=sys.stderr)
+        return step_diff.EXIT_INPUT
+    if args.format == "json":
+        print(json.dumps(report, indent=2, sort_keys=True))
+    elif args.format == "markdown":
+        print(step_diff.format_markdown(report), end="")
+    else:
+        print(step_diff.format_text(report))
+    return int(report["exit_code"])
+
+
 def _join_axis(argv: list[str]) -> list[str]:
     """``--axis -z`` as ``--axis=-z``: argparse would read ``-z`` as an option."""
     out: list[str] = []
@@ -180,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run_dfm(args, parser)
     if args.command == "batch":
         return _run_batch(args)
+    if args.command == "diff":
+        return _run_diff(args)
     return 2  # unreachable: argparse rejects unknown subcommands
 
 
