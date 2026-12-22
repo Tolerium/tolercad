@@ -183,6 +183,7 @@ def test_workflow_logs_the_built_image_size() -> None:
     assert "docker images tolercad:ci" in run and "docker image inspect -f '{{.Size}}' tolercad:ci" in run
     assert '"$GITHUB_STEP_SUMMARY"' in run and "docker history" in run
     assert "::notice title=tolercad:ci image size::" in run  # readable on the run page and via the API
+    assert "docker images tolercad:ci --format '{{.Size}}'" in run and "du -xsk /" in run
 
 
 def test_dockerfile_never_copies_the_whole_context() -> None:

@@ -50,18 +50,26 @@ jobs:
           cache-from: type=gha,scope=tolercad-headless
           cache-to: type=gha,scope=tolercad-headless,mode=max
 
-      - name: Image size (uncompressed) and largest layers / paths
+      - name: Image size (docker images, unpacked rootfs, content) and largest layers / paths
+        # Three different numbers, labelled: `docker images` SIZE (on the
+        # containerd image store: disk usage, i.e. content + unpacked layers;
+        # the same measure Docker Desktop prints locally), the unpacked root
+        # filesystem (du inside the container), and the image content size
+        # from `docker image inspect` (on the containerd store: compressed).
         run: |
           docker images tolercad:ci
-          size=$(docker image inspect -f '{{.Size}}' tolercad:ci)
-          human=$(awk -v s="$size" 'BEGIN { printf "%.2f GB", s / 1e9 }')
-          echo "::notice title=tolercad:ci image size::$human ($size bytes, uncompressed)"
-          echo "**tolercad:ci image size:** $human ($size bytes, uncompressed)" >> "$GITHUB_STEP_SUMMARY"
+          listed=$(docker images tolercad:ci --format '{{.Size}}')
+          content=$(docker image inspect -f '{{.Size}}' tolercad:ci)
+          rootfs_kb=$(docker run --rm --entrypoint sh tolercad:ci -c 'du -xsk / 2>/dev/null | cut -f1')
+          gb() { awk -v s="$1" -v k="$2" 'BEGIN { printf "%.2f GB", s * k / 1e9 }'; }
+          line="docker images: $listed | unpacked rootfs (du): $(gb "$rootfs_kb" 1024) | content (inspect): $(gb "$content" 1)"
+          echo "::notice title=tolercad:ci image size::$line"
+          echo "**tolercad:ci image size:** $line" >> "$GITHUB_STEP_SUMMARY"
           docker history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' tolercad:ci | cut -c1-150
           docker run --rm --entrypoint sh tolercad:ci -c \
-            'du -xsh /opt/conda /opt/conda/lib /opt/conda/share /usr 2>/dev/null; du -xs /opt/conda/lib/* 2>/dev/null | sort -rn | head -15' \
-            | tee du.txt
-          echo "::notice title=Largest paths (du)::$(head -4 du.txt | tr '\t\n' ' ;')"
+            'for d in /opt/conda /opt/conda/lib /opt/conda/share /usr; do du -xsh "$d" 2>/dev/null; done' | tee du.txt
+          docker run --rm --entrypoint sh tolercad:ci -c 'du -xs /opt/conda/lib/* 2>/dev/null | sort -rn | head -15'
+          echo "::notice title=Largest paths (du)::$(tr '\t\n' ' ;' < du.txt)"
 
       - name: Default command is `tolercad doctor`
         run: docker run --rm tolercad:ci
