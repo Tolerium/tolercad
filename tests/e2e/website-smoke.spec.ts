@@ -21,10 +21,22 @@ test("launch site routes render cleanly at desktop and mobile widths", async ({ 
       expect(await page.locator('meta[name="twitter:card"]').getAttribute("content")).toBe("summary_large_image");
       expect(await page.locator("body").innerText()).not.toMatch(/ADD_YOUR_|\[ADD_/);
       if (route === "/") {
-        const founderLink = page.locator("#founder-contact a.founder-link");
+        const founderLink = page.locator('#founder-contact .contact-links a[href*="linkedin.com/in/"]');
         await expect(founderLink).toBeVisible();
         await expect(founderLink).toHaveAttribute("href", /^https:\/\/www\.linkedin\.com\/in\/[\w-]+\/?$/);
         await expect(founderLink).toContainText("Amirhosein Mohaddesi");
+
+        // v1.3.0 CAD CI section: reachable from the hero, GHCR quickstart, the three
+        // committed blueprints, and physical verification still marked Pending.
+        const cadCi = page.locator("#cad-ci");
+        await expect(page.locator('.hero a[href="#cad-ci"]')).toBeVisible();
+        await expect(cadCi).toBeVisible();
+        await expect(cadCi.locator("pre")).toContainText("ghcr.io/tolerium/tolercad:v1.3.0 doctor --strict");
+        await expect(cadCi.locator("pre")).toContainText("ghcr.io/tolerium/tolercad:v1.3.0-rc1");
+        for (const name of ["cnc_unmachinable_dfm", "lpbf_sealed_overhang_dfm", "nema17_31mm_faceplate"]) {
+          await expect(cadCi.locator(`img[src$="images/blueprints/${name}.dark.svg"]`)).toHaveCount(1);
+        }
+        await expect(cadCi).toContainText("Physical verification is Pending");
       }
       const overflow = await page.locator("html").evaluate((root) => ({
         difference: root.scrollWidth - root.clientWidth,
