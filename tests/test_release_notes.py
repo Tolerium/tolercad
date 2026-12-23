@@ -27,8 +27,9 @@ def test_unverified_items_are_marked_pending() -> None:
     text = _text()
     caliper = next(line for line in text.splitlines() if "calipers" in line)
     assert "Pending" in caliper and "not yet been printed" in caliper
-    publish = next(line for line in text.splitlines() if "no image has been published yet" in line)
-    assert "Pending" in publish
+    pulled = next(line for line in text.splitlines() if "works anonymously" in line)
+    assert "Verified on `v1.3.0-rc1`" in pulled and "no `latest` tag was published" in pulled
+    assert "`:v1.3.0` and `:latest` are published when `v1.3.0` is tagged." in text
     lowered = text.lower()
     for claim in ("caliper-verified", "caliper verified", "physically verified", "verified with calipers"):
         assert claim not in lowered, claim

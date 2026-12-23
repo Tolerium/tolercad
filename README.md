@@ -1,12 +1,98 @@
 # <img src="assets/tolercad_icon.png" width="36" height="36" alt="" align="absmiddle"> TolerCAD — deterministic AI for mechanical CAD and manufacturing
 
 [![Build](https://github.com/tolerium/tolercad/actions/workflows/build.yml/badge.svg)](https://github.com/tolerium/tolercad/actions/workflows/build.yml)
+[![Docker headless CI](https://github.com/tolerium/tolercad/actions/workflows/docker_headless_ci.yml/badge.svg)](https://github.com/tolerium/tolercad/actions/workflows/docker_headless_ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%203.0-blue.svg)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/)
 
-TolerCAD is a local-first AI-to-CAD pipeline that compiles validated JSON IR into headless FreeCAD/OpenCASCADE B-rep solids and assemblies, STEP/STL/3MF files, 2D blueprints, costed BOMs, standalone replayable macros, and verified PrusaSlicer G-code. Deterministic Python validates every tool call, verifies geometry to `1e-6` relative volume tolerance, and replays parameter edits with zero LLM calls.
+TolerCAD is a local-first AI-to-CAD pipeline that compiles validated JSON IR into headless FreeCAD/OpenCASCADE B-rep solids and assemblies, STEP/STL/3MF files, 2D blueprints, costed BOMs, standalone replayable macros, and verified PrusaSlicer G-code. Deterministic Python validates every tool call, verifies geometry to `1e-6` relative volume tolerance, and replays parameter edits with zero LLM calls. Since v1.3.0, the same engine also runs as a command-line CAD CI suite in one Docker image.
 
-**[Live Project Site](https://tolerium.github.io/tolercad/)** · **[Watch 51-Second v1.2.0 Demo (YouTube)](https://www.youtube.com/watch?v=IP4--HOX5jo)** · **[Architecture](ARCHITECTURE.md)** · **[White Paper](docs/WHITE_PAPER.md)**
+**[Live Project Site](https://tolerium.github.io/tolercad/)** · **[v1.3.0 Release Notes](docs/releases/v1.3.0.md)** · **[Headless CLI & API](docs/headless_api.md)** · **[Architecture](ARCHITECTURE.md)** · **[White Paper](docs/WHITE_PAPER.md)**
+
+## v1.3.0: CAD CI for hardware teams
+
+> **Release candidate.** `v1.3.0-rc1` is tagged and published as a GitHub pre-release; `v1.2.0` remains the latest stable release. The package reports `1.3.0-rc1` until `v1.3.0` is tagged.
+
+```bash
+docker run --rm ghcr.io/tolerium/tolercad:v1.3.0 doctor --strict
+```
+
+The `:v1.3.0` tag is published when the final release is tagged. Until then, use the release candidate, which is public and pulls anonymously (about 1.48 GB compressed). `doctor --strict` exits 0 in it:
+
+```bash
+docker run --rm ghcr.io/tolerium/tolercad:v1.3.0-rc1 doctor --strict
+
+# check your own STEP file (the image's working directory is /workspace)
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/tolerium/tolercad:v1.3.0-rc1 \
+  dfm part.step --process cnc_3axis_aluminum --strict
+```
+
+Every command below makes **0 LLM calls** and no network calls. It measures the exact **FreeCAD 1.1.3 B-rep** (OpenCASCADE), never a mesh approximation or a mock engine.
+
+| Command | What it answers | Exit codes |
+|---|---|---|
+| `tolercad doctor [--strict] [--json]` | Is this machine ready? Python, FreeCAD 1.1 with a headless `Part.makeBox` probe, PrusaSlicer and its presets, OrcaSlicer presets (read only), profiles, writable folders. Read-only, never opens a GUI. | 0 ready · 1 a required check failed (or any warning, with `--strict`) |
+| `tolercad dfm part.step --process cnc_3axis_aluminum\|metal_lpbf_316l` | Can this be milled or printed in metal? CNC: internal corner radii, hole diameter and depth ratio, pocket ratio, thin walls, ±Z tool access. LPBF: trapped powder, down-skin overhangs, thin walls, channels, build envelope. | 0 pass · 1 fail (or warn, with `--strict`) · 2 unreadable part |
+| `tolercad diff old.step new.step [--process ...] --format markdown` | What changed between two revisions? Bounding box, volume, area, topology counts, holes matched by axis, and DFM regressions. Markdown goes straight into `$GITHUB_STEP_SUMMARY`. | 0 diff ran · 1 DFM regression with `--fail-on-regression` · 2 invalid input |
+| `tolercad batch --session s.json --variants v.csv --out dir` | Does every variant of a parametric part still build and pass? Rebuilds each CSV/JSON row (or DFM-checks a folder of STEP files), writing STEP, STL, readiness, optional `.3mf` plates and SVGs, and a SHA-256 manifest. Byte-identical across runs on the same platform. | 0 all pass · 1 a variant fails or errors (or warns, with `--strict`) · 2 invalid input |
+| `tolercad render part.step --out part.svg [--process ...]` | What does it look like, and where are the problems? A third-angle 2x2 blueprint from FreeCAD's `TechDraw.projectEx` hidden-line removal, headless with no GPU or Xvfb, with numbered DFM pins. Byte-reproducible. | 0 SVG written · 1 DFM fail with `--fail-on-dfm` · 2 invalid input |
+
+### Blueprint output, unedited
+
+![tolercad render: 3-axis CNC DFM blueprint of a deliberately unmachinable block, with six numbered red and amber pins for sharp internal corners, a 1.2 mm hole, a 12.5:1 hole depth ratio and a 0.5 mm wall](docs/assets/cnc_unmachinable_dfm.dark.svg)
+
+*`tolercad render --style blueprint --views quad --theme dark --process cnc_3axis_aluminum` on the Docker CI's deliberately unmachinable block: three sharp internal corners, a 1.2 mm hole (warning), its 12.5:1 depth ratio and a 0.5 mm wall, each pinned in all four views.*
+
+More sheets from the same command: [metal LPBF with a sealed powder void and a 25° overhang](docs/assets/lpbf_sealed_overhang_dfm.dark.svg) (`--process metal_lpbf_316l`) and the [stock 31 mm NEMA-17 faceplate passing CNC DFM with no pins](docs/assets/nema17_31mm_faceplate.dark.svg) ([`examples/nema17_bracket/`](examples/nema17_bracket/README.md)). All three are regenerated byte for byte on real FreeCAD 1.1.3 by `python scripts/make_readme_assets.py` (`--check` compares them with the committed copies).
+
+### `tolercad diff --format markdown` on a pull request
+
+The same block compared with a clean, machinable part (excerpt of the [full output](docs/assets/diff_cnc_clean_vs_unmachinable.md)). With `--fail-on-regression` this diff exits 1 and fails the job:
+
+<!-- diff-snippet:start -->
+**Result: CHANGED, DFM cnc_3axis_aluminum: 4 regression(s), 0 improvement(s) -> exit 0**
+
+Overall pass -> **fail**: 4 regression(s), 0 improvement(s), 3 unchanged
+
+| Check | Old | New | Old measured | New measured | Transition |
+|---|---|---|---:|---:|---|
+| `internal_corners` | pass | fail | 3 mm radius | 0 mm radius | **REGRESSION** |
+| `hole_diameter` | pass | warn | 5 mm | 1.2 mm | **REGRESSION** |
+| `hole_depth_ratio` | pass | fail | 0.8 depth:diameter | 12.5 depth:diameter | **REGRESSION** |
+| `thin_walls` | pass | fail | 4 mm | 0.5 mm | **REGRESSION** |
+<!-- diff-snippet:end -->
+
+A copy-paste GitHub Actions workflow that runs `batch` and `diff` on every pull request lives in [`examples/cad_ci/`](examples/cad_ci/README.md).
+
+### Safety posture
+
+- **FFF G-code is machine-gated.** G-code is written only with `--i-confirm-machine-match` (you confirm the exact printer, nozzle and material), and only by a real slicer: PrusaSlicer, or OrcaSlicer 2.5.4 for `bambu_p1s_x1c`, `bambu_a1_mini` and `voron_2_4_300`. TolerCAD never writes G-code itself.
+- **CNC and metal LPBF never get G-code.** For `cnc_3axis_aluminum` and `metal_lpbf_316l`, TolerCAD hands over a STEP file and a DFM report only. G-code is refused unconditionally in the CLI, `batch`, the REST API and the Python pipeline, even with `--i-confirm-machine-match`.
+- **Every finding says how it was measured.** `exact_brep` comes from the B-rep itself; `sampled_screen` is a ray screen (for example, CNC tool access), not a full simulation.
+- **The container runs unprivileged.** The image's default user is non-root (uid 4242), it runs as any `--user` uid, and its build fails unless `import Part, TechDraw` works and `doctor --strict` passes.
+
+### Verification & Honest Scope
+
+- **Tests:** 2,328 pytest tests (2,320 passed, 8 skipped in the latest full local run on Windows with FreeCAD 1.1.3), plus 8 Playwright E2E UI tests. The suite needs no model server, GPU or API key.
+- **Linux Docker CI:** every push builds the image on GitHub's Linux runners and runs, as non-root users: `doctor --strict`, the single-part pipeline, `dfm` (CNC and LPBF pass and fail parts, with G-code refusal), `diff`, `render`, a `batch --render` run whose second pass must be byte-identical, and the NEMA-17 faceplate's CNC batch.
+- **GHCR:** `ghcr.io/tolerium/tolercad:v1.3.0-rc1` was published by the tag's CI run, is public, and pulls anonymously. `doctor --strict` exits 0 in it. No `latest` tag was published for the release candidate.
+- **OrcaSlicer boundary:** OrcaSlicer 2.5.4 has been live-sliced on Windows in PLA only, on `bambu_p1s_x1c`, `bambu_a1_mini` and `voron_2_4_300`. PETG, ABS, ASA and TPU are profile-validated, not sliced live. OrcaSlicer's packed `.opc` profile caches are not decoded: point `DANA_ORCA_PROFILES_DIR` at the matching official `resources/profiles`, and TolerCAD fails closed unless every vendor version matches. OrcaSlicer is not in the Docker image.
+- **Reproducibility:** `batch` and `render` outputs are compared run to run on the same platform (Windows, and Linux in Docker). Hashes are not compared across platforms.
+
+### Physical caliper log
+
+**Pending.** No physical measurement has been logged yet. This table will be filled in from real digital-caliper readings on the Prusa MK4S prints before `v1.3.0` is tagged. Until then, every result above is digital (B-rep and slicer) only.
+
+| Part (Prusa MK4S, 0.20 mm PLA) | Nominal (CAD) | Measured | Status |
+|---|---|---|---|
+| NEMA-17 faceplate, pilot bore | D22.50 mm | — | Pending (not printed yet) |
+| NEMA-17 faceplate, M3 hole pitch | 31.00 mm | — | Pending (not printed yet) |
+| Mounting plate | 100 × 60 × 5 mm | — | Pending (printed, not measured) |
+| Cable clamp | 50 × 20 × 15 mm | — | Pending (printed, not measured) |
+| Enclosure | 80 × 60 × 33 mm | — | Pending (printed, not measured) |
+| Hole spacing + fillets | 120 × 50 × 8 mm | — | Pending (printed, not measured) |
+
+---
 
 [![TolerCAD v1.2.0 51-second demo: Python rebuild to FreeCAD 1.1 B-rep, .3MF plate and PrusaSlicer 2.9.7 G-code with 0 LLM calls](https://img.youtube.com/vi/IP4--HOX5jo/maxresdefault.jpg)](https://www.youtube.com/watch?v=IP4--HOX5jo)
 *v1.2.0 demo (0:51): headless Python rebuild → real FreeCAD 1.1 B-rep → `.3MF` plate → machine-gated PrusaSlicer 2.9.7 G-code, 0 LLM calls.*
@@ -19,7 +105,7 @@ TolerCAD is a local-first AI-to-CAD pipeline that compiles validated JSON IR int
 |---|---|---|
 | **Typed agent tools** | **80 schema tools** (85 handlers; 49 FreeCAD) | Headless FreeCAD/OpenCASCADE modeling & assembly with atomic `.bak` subprocess rollback and `manifold3d` clearance checks |
 | **Tool-schema payload** | **10,336 → 1,846 tokens** (`≤ 1,850` ceiling) | Phase-gated WebSocket agent loop (`0 / 68` offline eval turns over `2,000`; `977`-token minimal local profile) |
-| **Automated test suite** | **1,896 pytest + 8 Playwright E2E** | Blocking CI/CD suite (3 skipped, no live model/GPU required) + AST boundary, incremental dead-code, and coverage gates |
+| **Automated test suite** | **2,328 pytest + 8 Playwright E2E** | Blocking CI/CD suite (8 skipped, no live model/GPU required) plus Linux Docker CI + AST boundary, incremental dead-code, and coverage gates |
 | **Geometry verification** | **`1e-6` relative tolerance** | Unit-tested B-rep solid volume checks (`1e-9` live vs. macro replay parity) + deterministic DFM & PrusaSlicer dry-run gate |
 | **Parameter rebuilds** | **0 LLM calls** | Recorded Universal CAD IR replays edits, DFM checks, `.3MF` plate packing, blueprints, and BOMs deterministically |
 
@@ -29,7 +115,7 @@ The internal Python package remains `dana` in v1.0 for stability; public brandin
 |---|---|
 | **Stack** | Python 3.11 · FastAPI + WebSockets · React/TypeScript (Tauri desktop shell) · FreeCAD (headless `FreeCADCmd`) · `manifold3d` · PrusaSlicer · Ollama · Jinja2 |
 | **Models** | Cloud: DeepSeek (primary), Gemini, OpenRouter, Groq · Local: `qwen2.5-coder:14b` (tools), `qwen2.5vl:7b` (vision) |
-| **Tests** | 1,896 pytest tests passing (3 skipped) in the latest full local run, blocking in CI · 8 Playwright E2E UI tests against a mock backend · 12-case live-model benchmark |
+| **Tests** | 2,328 pytest tests (2,320 passed, 8 skipped) in the latest full local run, blocking in CI · 8 Playwright E2E UI tests against a mock backend · 12-case live-model benchmark |
 
 ---
 
@@ -99,7 +185,7 @@ What a chat session gives you besides the conversation:
 
 **Solution** ([`.github/workflows/build.yml`](.github/workflows/build.yml)):
 
-- **Full pytest suite as a blocking job:** 1,896 tests passed and 3 skipped in the latest full local run (JUnit XML). It runs on Python 3.12 under `xvfb`, with `--strict-markers` and a per-test timeout. Failures are parsed out of the JUnit XML into GitHub `::error` annotations, so they show on the PR without opening the log.
+- **Full pytest suite as a blocking job:** 2,320 tests passed and 8 skipped in the latest full local run (JUnit XML). It runs on Python 3.12 under `xvfb`, with `--strict-markers` and a per-test timeout. Failures are parsed out of the JUnit XML into GitHub `::error` annotations, so they show on the PR without opening the log.
 - **Space smoke test.** It imports `app.py` from the exact payload `deploy/stage_space.sh` ships, with the pinned Gradio version.
 - **Frontend build.** It runs the same `tsc && vite build` that Vercel runs.
 - **Gated deploy.** The Hugging Face sync runs on `workflow_run` only after Build succeeds.
@@ -178,7 +264,7 @@ A two-minute walkthrough of the pipeline is scripted in [`DEMO_SCRIPT.md`](DEMO_
 | `dana/plugins/memory/` | Persistent 2,000-character FIFO core memory |
 | `frontend/` | React + TypeScript UI (Tauri desktop shell) |
 | `website/` | Static Astro project site (`tolerium.github.io/tolercad/`) |
-| `tests/` | 1,896 pytest tests (`tests/e2e/` Playwright; `tests/evals/` offline & live agent evals) |
+| `tests/` | 2,328 pytest tests (`tests/e2e/` Playwright; `tests/evals/` offline & live agent evals) |
 | `docs/` | Architecture notes ([`ARCHITECTURE.md`](ARCHITECTURE.md)), white paper ([`docs/WHITE_PAPER.md`](docs/WHITE_PAPER.md)), headless API ([`docs/headless_api.md`](docs/headless_api.md)) |
 | `examples/` | Runnable zero-LLM headless Python & REST pipeline scripts |
 
