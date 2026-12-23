@@ -35,6 +35,8 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
+import time
 import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -444,14 +446,38 @@ def export_plate_3mf(plate: Plate, out_path: str | Path, *, printer: PrinterProf
             except SlicerUnavailable:
                 config = None
     tmp = out_path.with_suffix(out_path.suffix + ".part")
+    members = [("[Content_Types].xml", _CONTENT_TYPES), ("_rels/.rels", _RELS), ("3D/3dmodel.model", model)]
+    if config:
+        members.append(("Metadata/Slic3r_PE.config", config))
+    stamp = zip_date_time()
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", _CONTENT_TYPES)
-        zf.writestr("_rels/.rels", _RELS)
-        zf.writestr("3D/3dmodel.model", model)
-        if config:
-            zf.writestr("Metadata/Slic3r_PE.config", config)
+        for name, data in members:
+            info = zipfile.ZipInfo(name, date_time=stamp)
+            info.external_attr = 0o600 << 16  # what writestr(<name>, ...) sets: ?rw-------
+            zf.writestr(info, data, compress_type=zf.compression, compresslevel=zf.compresslevel)
     tmp.replace(out_path)
     return out_path
+
+
+ZIP_MIN_EPOCH = 315532800  # 1980-01-01T00:00:00Z: a zip entry cannot store an earlier time
+
+
+def zip_date_time() -> tuple[int, int, int, int, int, int]:
+    """The timestamp ``ZipFile.writestr(<name>, ...)`` gives an entry, clamped
+    to what a zip can store.
+
+    Python 3.14's zipfile stamps entries with ``SOURCE_DATE_EPOCH`` (UTC) when it
+    is set, and crashes ("'H' format requires 0 <= number <= 65535") when that is
+    before 1980, e.g. ``SOURCE_DATE_EPOCH=0``. Unset: local time now, as before.
+    Set to 1980 or later: that time, as before. Earlier or unparsable: 1980-01-01."""
+    raw = os.environ.get("SOURCE_DATE_EPOCH")
+    if not raw:
+        return time.localtime(time.time())[:6]
+    try:
+        epoch = int(raw)
+    except ValueError:
+        epoch = 0
+    return time.gmtime(max(epoch, ZIP_MIN_EPOCH))[:6]
 
 
 # --- G-code ------------------------------------------------------------------------------------
